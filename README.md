@@ -6,6 +6,38 @@ DeepSeek Harness（DSH）的**第三方系统统一接入插件**：以配置化
 - MCP 工具：39 个（API/MCP 连接器、采集任务、调用执行、日志、异常、目标表、告警渠道、宿主对账、审计检索等）
 - 架构：glue（cordis 插件，stdio 挂载 + 命令族 + 同源面板路由）→ stdio server（node:sqlite，单写入者）→ client.js 面板（affectUI 视觉语言）
 
+## 简介 / Introduction
+
+大家好，我提交一个个人开发的 DeepSeek Harness 插件：dsh-ai-connector（M10 AI Connector）。
+
+这是一个第三方系统统一接入插件：把各类外部系统（WebAPI 服务与 MCP Server）统一接入 Harness，通过模型工具、斜杠命令和 Web 面板三种方式完成配置、调用、日志与异常处理的全流程。插件使用本地 SQLite（Node 内置 node:sqlite 驱动）保存配置与业务数据，零原生依赖、无需外部数据库，支持离线使用；面板以左侧导航入口内嵌宿主，支持中英双语、多组织与多时区显示。
+
+主要特点：
+
+1. 数据保存在本机（meta.db / data.db），不上传业务数据；密钥只存本地库，日志与审计全程脱敏；
+2. 零外部依赖，开箱即用：npm install + build 后一条命令装入宿主 profile；
+3. 统一接入 WebAPI 与 MCP：连接器 / 端点 / 工具映射可视化配置，连接测试与 dry_run 试调用，采集任务可绑定宿主定时调度（异步 call_id 轮询约定，规避宿主调用超时）；
+4. 完整运营闭环：调用日志（六节点处理链路 / CSV 导出）、异常自动聚合开单与一键重试、告警规则 + Webhook / SMTP 渠道、调用配额限流、操作审计；
+5. 面板与模型双入口：六视图 Web 面板（多组织 / 多时区 / 主题切换）+ 9 条 /connector 命令族 + 39 个 MCP 工具，人和模型都能操作；与宿主深度集成（侧栏入口、深链跳转、post-execute 富卡片）。
+
+本项目为个人开发、个人维护，不是 DeepSeek 或其他公司的官方产品，与相关公司不存在隶属或授权关系。
+
+---
+
+Hello everyone, I'd like to submit a personally developed DeepSeek Harness plugin: dsh-ai-connector (M10 AI Connector).
+
+This is a unified integration plugin for third-party systems: it brings external systems of all kinds (WebAPI services and MCP Servers) into the Harness, and lets you handle the full workflow — configuration, invocation, logs, and exception handling — through three channels: model tools, slash commands, and a web panel. The plugin stores its configuration and business data in a local SQLite database (Node's built-in node:sqlite driver), with zero native dependencies, no external database required, and full offline support. The panel is embedded into the host via a sidebar entry, with bilingual Chinese/English UI, multi-organization, and multi-timezone display.
+
+Key highlights:
+
+1. Data stays on your machine (meta.db / data.db) — no business data is uploaded; secrets live only in the local database, and logs and audit records are redacted throughout;
+2. Zero external dependencies, works out of the box: after `npm install` and a build, one command installs it into a host profile;
+3. Unified integration for WebAPI and MCP: visual configuration for connectors / endpoints / tool mappings, connection testing and `dry_run` trial invocations, and collection tasks that can bind to host-native scheduled dispatch (async `call_id` polling convention, avoiding host invocation timeouts);
+4. A complete operations loop: invocation logs (six-stage processing pipeline / CSV export), automatic exception aggregation into tickets with one-click retry, alert rules + Webhook / SMTP channels, invocation quota limiting, and an operation audit trail;
+5. Dual entry points for humans and models: a six-view web panel (multi-organization / multi-timezone / theme switching) + 9 `/connector` slash commands + 39 MCP tools — both people and models can operate it; deeply integrated with the host (sidebar entry, deep links, post-execute rich cards).
+
+This project is personally developed and personally maintained. It is not an official product of DeepSeek or any other company, and it has no affiliation with or endorsement from any such company.
+
 ## 目录结构
 
 ```
