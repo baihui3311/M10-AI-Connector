@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M10 AI Connector · DSH 插件面板原型</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="side-brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M12 22V12"/><path d="m3 7 9 5 9-5"/></svg>
+      <div><div class="side-brand-name">DSH 客户端</div><div class="side-brand-sub">宿主外壳 · 模拟</div></div>
+    </div>
+    <nav class="side-nav" aria-label="宿主导航">
+      <div class="side-cap">会话</div>
+      <button class="side-item" data-mode="chat" id="nav-chat">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>会话</span>
+      </button>
+      <div class="side-cap">插件面板</div>
+      <button class="side-item" data-mode="panel" id="nav-panel">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3"/><path d="M15 7V3"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg>
+        <span>M10 AI Connector</span>
+      </button>
+      <button class="side-item" data-mode="tools" id="nav-tools">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3z"/></svg>
+        <span>MCP 工具模拟器</span>
+      </button>
+    </nav>
+    <div class="side-foot">
+      <div class="mono">dsh-ai-connector v0.1.0</div>
+      <div>静态原型 · 离线可开</div>
+    </div>
+  </aside>
+  <div class="shell-main">
+    <header class="topbar">
+      <div class="topbar-title" id="topbar-title">M10 AI Connector</div>
+      <div class="topbar-right">
+        <span class="token-chip mono" title="capability token 由宿主 index-inject 下发；原型为模拟值">token: <span id="token-val">••••</span></span>
+        <div class="seg" role="group" aria-label="主题模拟" id="theme-seg">
+          <button class="seg-btn active" data-theme="light">明</button>
+          <button class="seg-btn" data-theme="dark">暗</button>
+        </div>
+        <span class="topbar-user">管理员</span>
+      </div>
+    </header>
+    <main class="main-slot" id="main" aria-live="polite"></main>
+  </div>
+</div>
+<div id="layers"></div>
+<div id="toasts" class="toast-wrap" aria-live="polite"></div>
+<script src="assets/data.js"></script>
+<script src="assets/ui.js"></script>
+<script src="assets/cards.js"></script>
+<script src="assets/views-core.js"></script>
+<script src="assets/views-config.js"></script>
+<script src="assets/views-logs.js"></script>
+<script src="assets/views-exceptions.js"></script>
+<script src="assets/chat.js"></script>
+<script src="assets/toolsim.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

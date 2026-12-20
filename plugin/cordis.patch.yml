@@ -1,0 +1,8 @@
+# dsh-ai-connector bundle patch
+# 单条目挂载 glue 插件；glue 在 apply() 内以 ctx.plugin 方式创建
+# @deepseek-ai/dsh-mcp-client 的 stdio 条目（command=process.execPath，args 指向 dist/server.mjs）。
+# 说明：宿主 Loader 的 !!js 表达式作用域无法解析已安装包的绝对路径，
+# 故 stdio 条目由 glue 用 import.meta.url 解析后程序化挂载（范式 dsh-sqlite-backup 同款）。
+- insert:
+    - id: ai-connector
+      name: dsh-ai-connector

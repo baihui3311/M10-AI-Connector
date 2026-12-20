@@ -1,0 +1,14 @@
+# 依赖与构建缓存
+plugin/node_modules/
+plugin/package-lock.json
+*.tsbuildinfo
+
+# 发布工件（tgz 由 npm pack 现场生成，不入库）
+*.tgz
+
+# 第三方版权敏感镜像（KevinUI affectUI 组件源码，仅本地参考；见根 README）
+affectui-ref/
+
+# 本地系统产物
+.DS_Store
+Thumbs.db
