@@ -2,6 +2,7 @@
 import { DEFAULT_ORG, orgList, tableCatalog, resolveIanaTz } from "./store.js";
 import { ok, err, maskCfg, pickPath, dayKey } from "./util.js";
 import { engineRun, beginCall, runTest, refreshTools, quotaWindowBounds } from "./execute.js";
+import { VERSION } from "./version.js";
 import { buildHostScheduleRequest, TZLIST, fmtTs, zonedDayStart, hourlyBuckets, dailyBuckets, tzOffsetLabel } from "./tz.js";
 import { closeUpstream } from "./upstream.js";
 const sStr = (desc) => ({ type: 'string', description: desc });
@@ -923,7 +924,7 @@ export function buildTools(store) {
         const settings = store.getSettings();
         return ok({ settings, orgs: orgList(store).map(o => ({ id: o.id, name: o.name, name_en: o.name_en, slug: o.slug, status: o.status, locked: Number(o.locked) === 1, created_at: o.created_at })),
             tables: tableCatalog(store), timezones: TZLIST,
-            version: '0.3.3', tools: 39,
+            version: VERSION, tools: 39,
             meta_db_path: store.paths.metaDb, data_db_path: store.paths.dataDb, exports_dir: store.paths.exportsDir });
     });
     /* ---------- v0.2.0 目标表管理组（3） ---------- */
@@ -1233,7 +1234,7 @@ export function buildTools(store) {
             health, recent_exceptions: recent, alerts, tables: tableCatalog(store), timezones: TZLIST,
             quota: { org: orgQuota, connectors: quotaConns },
             orgs: orgList(store).map(x => ({ id: x.id, name: x.name, name_en: x.name_en, slug: x.slug, status: x.status, locked: Number(x.locked) === 1, created_at: x.created_at })),
-            version: '0.3.3', tools: 39, meta_db_path: store.paths.metaDb, data_db_path: store.paths.dataDb, exports_dir: store.paths.exportsDir,
+            version: VERSION, tools: 39, meta_db_path: store.paths.metaDb, data_db_path: store.paths.dataDb, exports_dir: store.paths.exportsDir,
             settings: store.getSettings() });
     }); // R5：internal op 转正——宿主 0.3.0 按 tools/list 网关校验，internal 面板 op 不可达；dashboard_stats 只读聚合转模型可见
     /* ---------- 组织管理（P6；经内部 op 由面板使用，同 route-only 先例） ---------- */

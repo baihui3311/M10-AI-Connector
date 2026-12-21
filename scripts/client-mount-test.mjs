@@ -9,6 +9,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const pluginRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8')).version;
 const src = fs.readFileSync(path.join(pluginRoot, 'client.js'), 'utf8');
 
 let passed = 0; let failed = 0;
@@ -125,7 +126,7 @@ const DASH = {
   settings: { apiTimeout: 10000, apiRetries: 2, apiStrategy: 'exp', mcpRetries: 1, logDays: 30, payloadDays: 7, lastClean: '', cleaned: 0, testCap: 30,
     org_quota_enabled: 0, org_quota_limit: 0, quota_scope_api: 1, quota_scope_mcp: 1, webhook_max_retries: 3, webhook_backoff: 'exp',
     outbox_sent_days: 7, outbox_failed_days: 30, audit_retention_days: 90 },
-  version: '0.3.3', tools: 39, meta_db_path: 'X:\\meta.db', data_db_path: 'X:\\data.db', exports_dir: 'X:\\exports',
+  version: PKG_VERSION, tools: 39, meta_db_path: 'X:\\meta.db', data_db_path: 'X:\\data.db', exports_dir: 'X:\\exports',
 };
 const AUDIT_STUB = { ok: true, items: [
   { id: 'AUD-20261219-000001', ts: Date.now(), org_id: 'org_default', source: 'tool', actor: 'model',
@@ -142,7 +143,7 @@ const OP_STUBS = {
   target_table_list: { ok: true, tables: [{ name: 'orders', label: '订单表 orders', pk: 'order_no', fields: [{ name: 'order_no', type: '字符串' }, { name: 'amount', type: '数字' }], rows: 3 }] },
   audit_list: AUDIT_STUB,
   org_admin: { ok: true, orgs: DASH.orgs },
-  plugin_settings: { ok: true, settings: DASH.settings, orgs: DASH.orgs, tables: DASH.tables, version: '0.3.3', tools: 39, meta_db_path: 'X', data_db_path: 'X', exports_dir: 'X' },
+  plugin_settings: { ok: true, settings: DASH.settings, orgs: DASH.orgs, tables: DASH.tables, version: PKG_VERSION, tools: 39, meta_db_path: 'X', data_db_path: 'X', exports_dir: 'X' },
 };
 const opCalls = {}; // R3/N1：op 调用计数（验证目标表卡初始渲染链真实发出 target_table_list）
 globalThis.fetch = (url) => {

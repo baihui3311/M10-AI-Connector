@@ -3,6 +3,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Store } from './store.ts';
+import { VERSION } from './version.ts';
 import { buildTools } from './tools.ts';
 import { closeAllUpstreams } from './upstream.ts';
 import { PRESET_TEXT } from './preset.ts';
@@ -12,7 +13,7 @@ const { tools, dispatch } = buildTools(store);
 void tools;
 
 const server = new Server(
-  { name: 'ai_connector', version: '0.3.3' },
+  { name: 'ai_connector', version: VERSION }, // P1：运行时读包内 package.json（单一来源）
   {
     capabilities: { tools: {} },
     instructions: PRESET_TEXT,

@@ -1,4 +1,5 @@
 /* 上游 MCP 客户端引擎：stdio / Streamable HTTP / SSE 三传输，工具发现与调用（会话缓存） */
+import { VERSION } from "./version.js";
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -8,7 +9,7 @@ async function openSession(connectorId, cfg) {
     const hit = sessions.get(connectorId);
     if (hit)
         return hit.client;
-    const client = new Client({ name: 'dsh-ai-connector', version: '0.1.0' }, { capabilities: {} });
+    const client = new Client({ name: 'dsh-ai-connector', version: VERSION }, { capabilities: {} });
     let transport;
     if (cfg.transport === 'stdio') {
         if (!cfg.command)

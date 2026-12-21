@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const serverPath = path.join(root, 'dist', 'server.mjs');
 const clientJs = path.join(root, 'client.js');
 const tmpHome = fs.mkdtempSync(path.join(path.dirname(serverPath), 'smoke-home-'));
@@ -110,6 +111,7 @@ try {
   assert(!clientSrc.includes("t('guide.simulate')"), 'M15：模拟宿主回填按钮已移除（词典键保留无害）');
 
   let r = await call('plugin_settings', { action: 'get' });
+  assert(r.v.ok && r.v.version === PKG_VERSION, `P1：plugin_settings.version 与 package.json 一致（${r.v.version} === ${PKG_VERSION}）`);
   assert(r.v.ok && r.v.orgs?.some(o => o.id === 'org_default' && o.locked), 'plugin_settings 返回 org_default（锁定）与设置');
   // H5 回归：契约外 reset 无清库副作用（schema 已移除；handler 不识别 reset → 回落 get）
   r = await call('plugin_settings', { action: 'reset' });

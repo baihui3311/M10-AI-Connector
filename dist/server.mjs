@@ -17255,6 +17255,16 @@ var init_stdio = __esm({
   }
 });
 
+// dist/version.js
+import { readFileSync } from "node:fs";
+var VERSION;
+var init_version = __esm({
+  "dist/version.js"() {
+    "use strict";
+    VERSION = String(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+  }
+});
+
 // dist/common.js
 function pad(n, w = 2) {
   n = String(n);
@@ -21066,7 +21076,7 @@ async function openSession(connectorId, cfg) {
   const hit = sessions.get(connectorId);
   if (hit)
     return hit.client;
-  const client = new Client({ name: "dsh-ai-connector", version: "0.1.0" }, { capabilities: {} });
+  const client = new Client({ name: "dsh-ai-connector", version: VERSION }, { capabilities: {} });
   let transport;
   if (cfg.transport === "stdio") {
     if (!cfg.command)
@@ -21193,6 +21203,7 @@ var sessions;
 var init_upstream = __esm({
   "dist/upstream.js"() {
     "use strict";
+    init_version();
     init_client2();
     init_stdio2();
     init_streamableHttp();
@@ -23388,9 +23399,13 @@ function orgList(store2) {
   return store2.meta.prepare("SELECT * FROM orgs ORDER BY created_at").all();
 }
 
+// dist/server.mjs
+init_version();
+
 // dist/tools.js
 init_util2();
 init_execute();
+init_version();
 init_upstream();
 init_common();
 var sStr = (desc) => ({ type: "string", description: desc });
@@ -24585,7 +24600,7 @@ function buildTools(store2) {
       orgs: orgList(store2).map((o) => ({ id: o.id, name: o.name, name_en: o.name_en, slug: o.slug, status: o.status, locked: Number(o.locked) === 1, created_at: o.created_at })),
       tables: tableCatalog(store2),
       timezones: TZLIST,
-      version: "0.3.3",
+      version: VERSION,
       tools: 39,
       meta_db_path: store2.paths.metaDb,
       data_db_path: store2.paths.dataDb,
@@ -24921,7 +24936,7 @@ function buildTools(store2) {
       timezones: TZLIST,
       quota: { org: orgQuota, connectors: quotaConns },
       orgs: orgList(store2).map((x) => ({ id: x.id, name: x.name, name_en: x.name_en, slug: x.slug, status: x.status, locked: Number(x.locked) === 1, created_at: x.created_at })),
-      version: "0.3.3",
+      version: VERSION,
       tools: 39,
       meta_db_path: store2.paths.metaDb,
       data_db_path: store2.paths.dataDb,
@@ -25295,10 +25310,14 @@ var PRESET_TEXT = `\u4F60\u662F M10 AI Connector\uFF08dsh-ai-connector\uFF09\u76
 // dist/server.mjs
 var store = new Store();
 var { tools, dispatch } = buildTools(store);
-var server = new Server({ name: "ai_connector", version: "0.3.3" }, {
-  capabilities: { tools: {} },
-  instructions: PRESET_TEXT
-});
+var server = new Server(
+  { name: "ai_connector", version: VERSION },
+  // P1：运行时读包内 package.json（单一来源）
+  {
+    capabilities: { tools: {} },
+    instructions: PRESET_TEXT
+  }
+);
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: tools.filter((t) => !t.internal).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))
 }));

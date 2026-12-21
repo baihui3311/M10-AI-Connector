@@ -38,7 +38,7 @@ smoke 内置本地假 WebAPI（GET /api/orders，401 探针），数据写入临
 ## 安装 / 升级（DSH profile）
 
 ```bash
-npm pack                                        # 出 dsh-ai-connector-0.3.3.tgz
+npm pack                                        # 出 dsh-ai-connector-0.3.5.tgz
 dsh plugin --profile <p> add <tgz 或本地目录>      # 安装（engines.dsh 安装前预检）
 dsh --profile <p> --dump-config                 # 校验 bundle 组合树
 dsh plugin --profile <p> remove dsh-ai-connector # 卸载（数据保留于 %LOCALAPPDATA%）
