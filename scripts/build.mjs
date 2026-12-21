@@ -3,6 +3,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build as esbuild } from 'esbuild';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const sh = (cmd) => { execSync(cmd, { cwd: root, stdio: 'inherit' }); };
@@ -15,6 +16,24 @@ const serverJs = path.join(root, 'dist', 'server.js');
 const serverMjs = path.join(root, 'dist', 'server.mjs');
 fs.copyFileSync(serverJs, serverMjs);
 fs.rmSync(serverJs, { force: true });
+
+// 2b) esbuild 打包：把 @modelcontextprotocol/sdk 等运行时依赖内联进 server.mjs，使 dependencies 为空（市场硬条件）
+const serverBundleTmp = serverMjs + '.bundled.mjs';
+await esbuild({
+  entryPoints: [serverMjs],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  banner: { js: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);" },
+  outfile: serverBundleTmp,
+  external: ['@deepseek-ai/*'],
+  legalComments: 'none',
+  logLevel: 'info',
+});
+fs.rmSync(serverMjs, { force: true });
+fs.renameSync(serverBundleTmp, serverMjs);
+console.log('[build] server.mjs bundled (SDK inlined)');
 
 // 3) glue（纯 JS，无宿主类型依赖）：glue-src → dist/glue
 const glueOut = path.join(root, 'dist', 'glue');
