@@ -136,19 +136,16 @@ export function setupWebPanel(ctx, callTool) {
     const url = new URL(req.url ?? '/', 'http://local');
     if (!url.pathname.startsWith(ROUTE_PATH + '/api/')) return next?.();
     res.setHeader('content-type', 'application/json; charset=utf-8');
-    // R7 双凭证判定：token 即身份；宿主会话 cookie（dsh-auth-*，HttpOnly + SameSite=Strict，宿主签发）
-    // 存在即证明请求来自经宿主鉴权流程加载的客户端（桌面协议转发/同站会话形态），信任级别等同 web 会话。
-    // 顺序：有效 token → 放行；无 token 但有 dsh-auth-* cookie → 放行；同源无两者 → 401；跨源无两者 → 403。
-    const hasToken = checkToken(req, token);
-    if (!hasToken) {
-      const cookies = typeof req.headers.cookie === 'string' ? req.headers.cookie : '';
-      const hasHostSession = cookies.split(';').some(seg => seg.trim().startsWith('dsh-auth-'));
-      if (!hasHostSession) {
-        if (!checkSameOrigin(req, ctx.get?.('webServer')?.getOrigin?.() ?? '')) {
-          res.statusCode = 403; res.end(JSON.stringify({ ok: false, error: { code: 'cross_origin', message: '跨源请求被拒绝' } })); return;
-        }
-        res.statusCode = 401; res.end(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: 'capability token 缺失或不符（请刷新页面）' } })); return;
+    // R8-sec（0.4.0 安全版）：capability token 为唯一凭证（撤销 0.3.7 的 dsh-auth-* cookie 分支——
+    // cookie 按主机共享不看端口且被浏览器自动携带，「存在 cookie 即身份」会产生 CSRF/本地越权向量：
+    // 本机其他端口的页面可给 localhost 种下 dsh-auth-x=1 后直接 POST 面板 API）。
+    // 判定：有效 token → 放行（Origin 不限，含桌面 dsh-app:// 形态与无 Origin）；无/错 token 同源 → 401；无/错 token 跨源 → 403。
+    // token 经宿主 index 注入下发（attachInject：webServer 上下文订阅 + {global:true} 跨 scope 兜底，见下）。
+    if (!checkToken(req, token)) {
+      if (!checkSameOrigin(req, ctx.get?.('webServer')?.getOrigin?.() ?? '')) {
+        res.statusCode = 403; res.end(JSON.stringify({ ok: false, error: { code: 'cross_origin', message: '跨源请求被拒绝' } })); return;
       }
+      res.statusCode = 401; res.end(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: 'capability token 缺失或不符（请刷新页面）' } })); return;
     }
     const op = url.pathname.slice((ROUTE_PATH + '/api/').length);
     const allowed = API_OPS[op];
@@ -179,7 +176,22 @@ export function setupWebPanel(ctx, callTool) {
       token = randomBytes(24).toString('base64url');
       // M12：捕获并持有 disposer（卸载时注销路由与 index-inject 监听）
       disposeRoute = webServer.register({ kind: 'prefix', path: ROUTE_PATH, handler: handle });
-      disposeInject = ctx.on?.('webserver/index-inject', (table) => { table.push(tokenInjection(token)); });
+      // R8-sec（0.4.0 处理 0.3.6 缺口）：token 注入监听改为**在 webServer 上下文内订阅**
+      // （范式 remote-access 同款：ctx.inject(['webServer'], webCtx => webCtx.on(...))——
+      //  事件按 scope/bundle 隔离，插件 ctx 直订阅可能收不到宿主侧 emit），
+      // 并加 Cordis { global: true } 全局监听选项兜底（跨 scope 收听）。
+      // 事件每次 emit 都 fresh 收集、订阅者 push 当前 live token（宿主源码 collectIndexInjections 语义），
+      // 因此每次渲染 index 都携带当次启动的最新 token，不依赖 HTML 缓存。
+      disposeInject = null;
+      try {
+        ctx.inject?.(['webServer'], (webCtx) => {
+          if (typeof webCtx?.on !== 'function') return;
+          disposeInject = webCtx.on('webserver/index-inject', (table) => { table.push(tokenInjection(token)); }, { global: true });
+        });
+      } catch { /* inject 服务不可用时回落插件 ctx 订阅 */ }
+      if (!disposeInject && typeof ctx.on === 'function') {
+        try { disposeInject = ctx.on('webserver/index-inject', (table) => { table.push(tokenInjection(token)); }, { global: true }); } catch { /* ignore */ }
+      }
       return true;
     } catch { return false; }
   }
