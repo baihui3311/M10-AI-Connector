@@ -45,6 +45,9 @@ window.__ModuleLoader__.load({
     /* execTool：与面板视图的调用面保持同名（异步） */
     function execTool(name, args) { return api(name, args); }
     window.execTool = execTool;
+    // R6：DB 镜像提早置空兜底——桌面态首屏接口失败（如跨源误判 403）时 applyMirror 未执行，
+    // 各视图读 window.DB.api/tasks 等不再抛 Uncaught TypeError（后续 applyMirror/refreshMirror 正常覆盖）
+    window.DB = window.DB || { api: [], mcp: [], tasks: [], tickets: [], rules: [], settings: {}, orgs: [], tables: [] };
 
     /* ---------- 引擎镜像层：同步渲染所需的最小数据集（启动/切换组织时刷新） ---------- */
     var MIRROR = { dash: null, ready: false };
@@ -2825,7 +2828,7 @@ window.__AUI_CSS__ = "/* =======================================================
     }
     function build() {
       var org = window.CTX().org;
-      var list = (isApi ? window.DB.api : window.DB.mcp).slice();
+      var list = ((isApi ? window.DB && window.DB.api : window.DB && window.DB.mcp) || []).slice(); // R6：DB 镜像未初始化（如桌面态首屏 403）时降级空列表，不抛 Uncaught
       var taskCount = (window.DB.tasks || []).filter(function (x) { return x.kind === kind; }).length;
       var seg = window.AUI.seg({
         items: [{ key: 'connectors', label: t('p2.tab.connectors'), count: list.length }, { key: 'tasks', label: t('p2.tab.tasks'), count: taskCount }],

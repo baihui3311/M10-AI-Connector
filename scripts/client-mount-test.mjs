@@ -361,6 +361,17 @@ var appNode = vm.runInContext('document.querySelectorAll(".app")', sandboxWindow
 var appOk = appNodesCheck(appNode);
 function appNodesCheck(nodes) { return nodes.length >= 1 && nodes[nodes.length - 1].parentNode && String(nodes[nodes.length - 1].parentNode.className || '').includes('aui-root'); }
 assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置正确，最新构建）');
+// R6：桌面态降级——DB 为 00-head 兜底空结构（首屏接口失败场景）时切 API 视图正常降级渲染
+vm.runInContext("window.DB = \"{ api: [], mcp: [], tasks: [], tickets: [], rules: [], settings: {}, orgs: [], tables: [] }\"", sandboxWindow);
+vm.runInContext("APP.goto(\"api\")", sandboxWindow);
+await flush();
+var apiTextDb = vm.runInContext("(function(el){ return el ? el.getText() : \"\"; })(document.getElementById(\"panel-main\"))", sandboxWindow);
+var apiLatest = vm.runInContext("(function(el){ var kids = el && el.children || []; var last = kids[kids.length - 1]; return last && last.getText ? last.getText() : \"\"; })(document.getElementById(\"panel-main\"))", sandboxWindow);
+assert(!apiLatest.includes("Cannot read") && !apiLatest.includes("reading 'api'"),
+  "R6：DB 空结构兜底下 API 视图最新子树降级渲染（无 Uncaught TypeError，规避累积伪影）");
+vm.runInContext("APP.goto(\"overview\")", sandboxWindow);
+await flush();
+OP_STUBS.dashboard_stats = DASH; // 还原
 // R5-e：组织下拉非空（数据正常时列出 orgs——与 P1 根因同源验证）
 vm.runInContext('APP.goto("overview")', sandboxWindow);
 await flush();

@@ -136,10 +136,14 @@ export function setupWebPanel(ctx, callTool) {
     const url = new URL(req.url ?? '/', 'http://local');
     if (!url.pathname.startsWith(ROUTE_PATH + '/api/')) return next?.();
     res.setHeader('content-type', 'application/json; charset=utf-8');
-    if (!checkSameOrigin(req, ctx.get?.('webServer')?.getOrigin?.() ?? '')) {
-      res.statusCode = 403; res.end(JSON.stringify({ ok: false, error: { code: 'cross_origin', message: '跨源请求被拒绝' } })); return;
-    }
+    // R6 安全模型修正：capability token 即身份（仅经宿主 index 流程加载的面板才能拿到）——
+    // 有有效 token 无条件放行，origin 不再参与判定（桌面宿主渲染器走自定义协议 dsh-app://，
+    // sec-fetch-site/Origin 与 webServer origin 不同形，会被旧逻辑误判跨源 403）。
+    // origin 降级为无 token 时的辅助风险信号：同源无 token → 401；跨源无 token → 403。
     if (!checkToken(req, token)) {
+      if (!checkSameOrigin(req, ctx.get?.('webServer')?.getOrigin?.() ?? '')) {
+        res.statusCode = 403; res.end(JSON.stringify({ ok: false, error: { code: 'cross_origin', message: '跨源请求被拒绝' } })); return;
+      }
       res.statusCode = 401; res.end(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: 'capability token 缺失或不符（请刷新页面）' } })); return;
     }
     const op = url.pathname.slice((ROUTE_PATH + '/api/').length);

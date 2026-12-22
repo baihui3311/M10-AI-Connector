@@ -877,7 +877,7 @@
     }
     function build() {
       var org = window.CTX().org;
-      var list = (isApi ? window.DB.api : window.DB.mcp).slice();
+      var list = ((isApi ? window.DB && window.DB.api : window.DB && window.DB.mcp) || []).slice(); // R6：DB 镜像未初始化（如桌面态首屏 403）时降级空列表，不抛 Uncaught
       var taskCount = (window.DB.tasks || []).filter(function (x) { return x.kind === kind; }).length;
       var seg = window.AUI.seg({
         items: [{ key: 'connectors', label: t('p2.tab.connectors'), count: list.length }, { key: 'tasks', label: t('p2.tab.tasks'), count: taskCount }],

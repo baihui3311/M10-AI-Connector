@@ -2,6 +2,12 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.3.6 - 2026-12-22
+
+### Fixed
+- 桌面宿主（Electron 自定义协议 `dsh-app://` 渲染器）面板请求被同源防线误判跨源 403，导致所有数据接口不可用。安全模型修正：capability token 即身份（仅经宿主 index 流程加载的面板才能拿到）——**携有效 token 无条件放行**；Origin 检查降级为无 token 时的辅助风险信号（同源无 token → 401；跨源无 token → 403）。三情形探针回归覆盖。
+- 桌面态首屏接口失败时 `window.DB` 未初始化，切视图抛 `Uncaught TypeError (reading 'api')`。修复：`client-src/00-head.js` 提早置空 DB 镜像兜底（applyMirror 后续覆盖），视图读点不再抛 Uncaught。
+
 ## v0.3.5 - 2026-12-21
 
 ### Fixed（P1 阻断级）
