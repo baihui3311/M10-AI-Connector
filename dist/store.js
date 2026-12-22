@@ -30,6 +30,18 @@ export class Store {
         this.recover();
         this.pruneExpired();
     }
+    /** 幂等执行 DDL：仅吞「列/对象已存在」类错误，其余照抛（R9：版本化迁移内使用） */
+    tryExec(sql) {
+        try {
+            this.meta.exec(sql);
+        }
+        catch (e) {
+            const msg = String(e.message ?? e);
+            if (/already exists|duplicate column/i.test(msg))
+                return;
+            throw e;
+        }
+    }
     migrate() {
         const m = this.meta;
         m.exec(`
@@ -124,36 +136,39 @@ export class Store {
                 m.prepare('UPDATE orgs SET name=?, name_en=? WHERE id=?').run('总部', 'HQ', DEFAULT_ORG);
             }
         }
-        // v0.2.0 迁移（幂等）：任务绑定丢失标记 / 端点 schema 策略 / R4-N1 outbox 抢占时刻（滞留恢复按抢占计时）
-        try {
-            this.meta.exec("ALTER TABLE tasks ADD COLUMN bind_lost INTEGER NOT NULL DEFAULT 0");
+        // ── R9 显式 schema 版本管理（硬保证：迭代升级只迁移字段，绝不替换/清空数据库）──
+        // 开发约定：所有未来字段/结构变更必须作为新步骤追加到 MIGRATIONS 数组尾部（每步幂等、版本号递增），
+        // 禁止在数组之外直接 ALTER/CREATE 结构变更；新装库由上方 CREATE 全量建表后同样从 user_version=0
+        // 顺序执行补列步骤（幂等），并落 user_version=SCHEMA_VERSION。
+        const SCHEMA_VERSION = 2;
+        const MIGRATIONS = [
+            { version: 1, name: '增量列：tasks.bind_lost / endpoints.on_schema_mismatch / tool_maps.on_schema_mismatch / channel_outbox.claimed_at', up: () => {
+                    this.tryExec("ALTER TABLE tasks ADD COLUMN bind_lost INTEGER NOT NULL DEFAULT 0");
+                    this.tryExec("ALTER TABLE endpoints ADD COLUMN on_schema_mismatch TEXT NOT NULL DEFAULT 'auto_add_column'");
+                    this.tryExec("ALTER TABLE tool_maps ADD COLUMN on_schema_mismatch TEXT NOT NULL DEFAULT 'auto_add_column'");
+                    this.tryExec("ALTER TABLE channel_outbox ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0");
+                } },
+            { version: 2, name: '增量列：connectors.quota_enabled / quota_limit / quota_window（§15.1）', up: () => {
+                    this.tryExec("ALTER TABLE connectors ADD COLUMN quota_enabled INTEGER NOT NULL DEFAULT 0");
+                    this.tryExec("ALTER TABLE connectors ADD COLUMN quota_limit INTEGER NOT NULL DEFAULT 0");
+                    this.tryExec("ALTER TABLE connectors ADD COLUMN quota_window TEXT NOT NULL DEFAULT 'day'");
+                } },
+        ];
+        const currentVersion = Number(m.prepare('PRAGMA user_version').get()?.user_version ?? 0);
+        if (currentVersion > SCHEMA_VERSION) {
+            throw new Error('[ai-connector] 数据库 schema 版本（' + currentVersion + '）高于当前插件（' + SCHEMA_VERSION + '）——请先升级插件再启动，避免旧代码写入新库。数据未丢失。');
         }
-        catch { /* 已存在 */ }
-        try {
-            this.meta.exec("ALTER TABLE endpoints ADD COLUMN on_schema_mismatch TEXT NOT NULL DEFAULT 'auto_add_column'");
+        for (const step of MIGRATIONS) {
+            if (step.version <= currentVersion)
+                continue;
+            try {
+                step.up();
+                m.exec('PRAGMA user_version = ' + step.version); // 步骤级落盘：中断后重启可从断点续迁
+            }
+            catch (e) {
+                throw new Error('[ai-connector] 数据库迁移失败（step v' + step.version + ': ' + step.name + '）：' + String(e.message ?? e) + '——数据未丢失；回退到上一版本插件可继续使用（新增列对旧代码透明）。');
+            }
         }
-        catch { /* 已存在 */ }
-        try {
-            this.meta.exec("ALTER TABLE tool_maps ADD COLUMN on_schema_mismatch TEXT NOT NULL DEFAULT 'auto_add_column'");
-        }
-        catch { /* 已存在 */ }
-        try {
-            this.meta.exec("ALTER TABLE channel_outbox ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0");
-        }
-        catch { /* 已存在 */ }
-        // v0.3.0 迁移（幂等）：连接器级配额三列（§15.1）
-        try {
-            this.meta.exec("ALTER TABLE connectors ADD COLUMN quota_enabled INTEGER NOT NULL DEFAULT 0");
-        }
-        catch { /* 已存在 */ }
-        try {
-            this.meta.exec("ALTER TABLE connectors ADD COLUMN quota_limit INTEGER NOT NULL DEFAULT 0");
-        }
-        catch { /* 已存在 */ }
-        try {
-            this.meta.exec("ALTER TABLE connectors ADD COLUMN quota_window TEXT NOT NULL DEFAULT 'day'");
-        }
-        catch { /* 已存在 */ }
         // 默认设置
         const defaults = [
             ['apiTimeout', '10000'], ['apiRetries', '2'], ['apiStrategy', 'exp'], ['mcpRetries', '1'],

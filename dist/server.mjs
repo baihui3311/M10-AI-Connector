@@ -23107,6 +23107,17 @@ var Store = class {
     this.recover();
     this.pruneExpired();
   }
+  /** 幂等执行 DDL：仅吞「列/对象已存在」类错误，其余照抛（R9：版本化迁移内使用） */
+  tryExec(sql) {
+    try {
+      this.meta.exec(sql);
+    } catch (e) {
+      const msg = String(e.message ?? e);
+      if (/already exists|duplicate column/i.test(msg))
+        return;
+      throw e;
+    }
+  }
   migrate() {
     const m = this.meta;
     m.exec(`
@@ -23196,33 +23207,33 @@ var Store = class {
         m.prepare("UPDATE orgs SET name=?, name_en=? WHERE id=?").run("\u603B\u90E8", "HQ", DEFAULT_ORG);
       }
     }
-    try {
-      this.meta.exec("ALTER TABLE tasks ADD COLUMN bind_lost INTEGER NOT NULL DEFAULT 0");
-    } catch {
+    const SCHEMA_VERSION = 2;
+    const MIGRATIONS = [
+      { version: 1, name: "\u589E\u91CF\u5217\uFF1Atasks.bind_lost / endpoints.on_schema_mismatch / tool_maps.on_schema_mismatch / channel_outbox.claimed_at", up: () => {
+        this.tryExec("ALTER TABLE tasks ADD COLUMN bind_lost INTEGER NOT NULL DEFAULT 0");
+        this.tryExec("ALTER TABLE endpoints ADD COLUMN on_schema_mismatch TEXT NOT NULL DEFAULT 'auto_add_column'");
+        this.tryExec("ALTER TABLE tool_maps ADD COLUMN on_schema_mismatch TEXT NOT NULL DEFAULT 'auto_add_column'");
+        this.tryExec("ALTER TABLE channel_outbox ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0");
+      } },
+      { version: 2, name: "\u589E\u91CF\u5217\uFF1Aconnectors.quota_enabled / quota_limit / quota_window\uFF08\xA715.1\uFF09", up: () => {
+        this.tryExec("ALTER TABLE connectors ADD COLUMN quota_enabled INTEGER NOT NULL DEFAULT 0");
+        this.tryExec("ALTER TABLE connectors ADD COLUMN quota_limit INTEGER NOT NULL DEFAULT 0");
+        this.tryExec("ALTER TABLE connectors ADD COLUMN quota_window TEXT NOT NULL DEFAULT 'day'");
+      } }
+    ];
+    const currentVersion = Number(m.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+    if (currentVersion > SCHEMA_VERSION) {
+      throw new Error("[ai-connector] \u6570\u636E\u5E93 schema \u7248\u672C\uFF08" + currentVersion + "\uFF09\u9AD8\u4E8E\u5F53\u524D\u63D2\u4EF6\uFF08" + SCHEMA_VERSION + "\uFF09\u2014\u2014\u8BF7\u5148\u5347\u7EA7\u63D2\u4EF6\u518D\u542F\u52A8\uFF0C\u907F\u514D\u65E7\u4EE3\u7801\u5199\u5165\u65B0\u5E93\u3002\u6570\u636E\u672A\u4E22\u5931\u3002");
     }
-    try {
-      this.meta.exec("ALTER TABLE endpoints ADD COLUMN on_schema_mismatch TEXT NOT NULL DEFAULT 'auto_add_column'");
-    } catch {
-    }
-    try {
-      this.meta.exec("ALTER TABLE tool_maps ADD COLUMN on_schema_mismatch TEXT NOT NULL DEFAULT 'auto_add_column'");
-    } catch {
-    }
-    try {
-      this.meta.exec("ALTER TABLE channel_outbox ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0");
-    } catch {
-    }
-    try {
-      this.meta.exec("ALTER TABLE connectors ADD COLUMN quota_enabled INTEGER NOT NULL DEFAULT 0");
-    } catch {
-    }
-    try {
-      this.meta.exec("ALTER TABLE connectors ADD COLUMN quota_limit INTEGER NOT NULL DEFAULT 0");
-    } catch {
-    }
-    try {
-      this.meta.exec("ALTER TABLE connectors ADD COLUMN quota_window TEXT NOT NULL DEFAULT 'day'");
-    } catch {
+    for (const step of MIGRATIONS) {
+      if (step.version <= currentVersion)
+        continue;
+      try {
+        step.up();
+        m.exec("PRAGMA user_version = " + step.version);
+      } catch (e) {
+        throw new Error("[ai-connector] \u6570\u636E\u5E93\u8FC1\u79FB\u5931\u8D25\uFF08step v" + step.version + ": " + step.name + "\uFF09\uFF1A" + String(e.message ?? e) + "\u2014\u2014\u6570\u636E\u672A\u4E22\u5931\uFF1B\u56DE\u9000\u5230\u4E0A\u4E00\u7248\u672C\u63D2\u4EF6\u53EF\u7EE7\u7EED\u4F7F\u7528\uFF08\u65B0\u589E\u5217\u5BF9\u65E7\u4EE3\u7801\u900F\u660E\uFF09\u3002");
+      }
     }
     const defaults = [
       ["apiTimeout", "10000"],
