@@ -122,7 +122,7 @@ const DASH = {
   recent_exceptions: [], alerts: [],
   tables: [{ name: 'orders', label: '订单表 orders', pk: 'order_no', fields: [] }],
   timezones: [{ iana: 'Asia/Shanghai', win: 'China Standard Time', zh: '中国标准时间', en: 'China Standard Time' }],
-  orgs: [{ id: 'org_default', name: '总部默认组织', name_en: 'HQ Default', slug: 'org_default', status: 'enabled', locked: true, created_at: Date.now() }],
+  orgs: [{ id: 'org_default', name: '总部', name_en: 'HQ', slug: 'org_default', status: 'enabled', locked: true, created_at: Date.now() }],
   settings: { apiTimeout: 10000, apiRetries: 2, apiStrategy: 'exp', mcpRetries: 1, logDays: 30, payloadDays: 7, lastClean: '', cleaned: 0, testCap: 30,
     org_quota_enabled: 0, org_quota_limit: 0, quota_scope_api: 1, quota_scope_mcp: 1, webhook_max_retries: 3, webhook_backoff: 'exp',
     outbox_sent_days: 7, outbox_failed_days: 30, audit_retention_days: 90 },
@@ -381,7 +381,7 @@ OP_STUBS.dashboard_stats = DASH; // 还原
 vm.runInContext('APP.goto("overview")', sandboxWindow);
 await flush();
 var navText = vm.runInContext('(function(el){ return el ? el.getText() : ""; })(document.querySelector(".knav"))', sandboxWindow);
-assert(navText.includes('总部默认组织'), 'R5-e：组织切换器列出启用组织（总部默认组织）');
+assert(navText.includes('总部'), 'R5-e：组织切换器列出启用组织（总部）');
 
 console.log(`\nmount-test：${passed} 通过 / ${failed} 失败`);
 process.exit(failed ? 1 : 0);

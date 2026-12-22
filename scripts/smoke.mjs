@@ -112,6 +112,26 @@ try {
 
   let r = await call('plugin_settings', { action: 'get' });
   assert(r.v.ok && r.v.version === PKG_VERSION, `P1：plugin_settings.version 与 package.json 一致（${r.v.version} === ${PKG_VERSION}）`);
+  assert(r.v.orgs.some(o => o.id === 'org_default' && o.name === '总部'), 'R8：bootstrap org_default.name=总部（name_en=HQ）');
+  // R8：迁移不改用户自定义名（独立 home 双实例模拟升级：改名 → 重开 migrate → 名称保留）
+  {
+    const home2 = fs.mkdtempSync(path.join(path.dirname(serverPath), 'r8-org-'));
+    const prevHome = process.env.AI_CONNECTOR_HOME;
+    process.env.AI_CONNECTOR_HOME = home2;
+    try {
+      const { Store: S1 } = await import(pathToFileURL(path.join(root, 'dist', 'store.js')).href);
+      const s1 = new S1(); s1.close();
+      const { Store: S2 } = await import(pathToFileURL(path.join(root, 'dist', 'store.js')).href);
+      const s2 = new S2();
+      s2.meta.prepare("UPDATE orgs SET name='我的公司', name_en='My Corp' WHERE id='org_default'").run();
+      s2.close();
+      const { Store: S3 } = await import(pathToFileURL(path.join(root, 'dist', 'store.js')).href);
+      const s3 = new S3();
+      const org = s3.meta.prepare("SELECT name FROM orgs WHERE id='org_default'").get();
+      assert(org && org.name === '我的公司', 'R8：迁移不改用户自定义名（我的公司保留，未强改为总部）', org);
+      s3.close();
+    } finally { process.env.AI_CONNECTOR_HOME = prevHome; fs.rmSync(home2, { recursive: true, force: true }); }
+  }
   assert(r.v.ok && r.v.orgs?.some(o => o.id === 'org_default' && o.locked), 'plugin_settings 返回 org_default（锁定）与设置');
   // H5 回归：契约外 reset 无清库副作用（schema 已移除；handler 不识别 reset → 回落 get）
   r = await call('plugin_settings', { action: 'reset' });

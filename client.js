@@ -4273,8 +4273,11 @@ window.__AUI_MOUNT__ = function (container) {
 
   /* 组织切换器 */
   function orgOptions() {
-    return ((window.DASH && window.DASH.orgs) || []).filter(function (o) { return o.status === 'enabled'; })
+    var opts = ((window.DASH && window.DASH.orgs) || []).filter(function (o) { return o.status === 'enabled'; })
       .map(function (o) { return [o.id, window.orgDisplayName(o.id)]; });
+    // R8：orgs 列表为空/接口失败时兜底显示「总部」，数据可用后被真实组织名覆盖
+    if (!opts.length) opts.push(['org_default', '总部']);
+    return opts;
   }
   /* 语言切换器 */
   /* 时区切换器（值=IANA，显示「本地化名 · Windows 名」） */

@@ -110,10 +110,19 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS ix_audit_ts ON audit_log(org_id, ts DESC);
     `);
-        // 默认组织（首组织不可停用/删除）
+        // 默认组织（首组织不可停用/删除；默认显示名：总部）
         if (!m.prepare('SELECT id FROM orgs WHERE id=?').get(DEFAULT_ORG)) {
             m.prepare('INSERT INTO orgs(id,name,name_en,slug,status,locked,created_at) VALUES(?,?,?,?,?,?,?)')
-                .run(DEFAULT_ORG, '总部默认组织', 'HQ Default', 'org_default', 'enabled', 1, Date.now());
+                .run(DEFAULT_ORG, '总部', 'HQ', 'org_default', 'enabled', 1, Date.now());
+        }
+        else {
+            // 迁移安全（R8）：仅当现有 org_default 名称仍是旧默认占位时才改为「总部」；用户自定义名不动。
+            // 占位集合含历史默认「总部默认组织/HQ Default」与早期占位「默认组织/Default Org」/空。
+            const legacyDefaults = ['总部默认组织', 'HQ Default', '默认组织', 'Default Org', ''];
+            const cur = m.prepare('SELECT name,name_en FROM orgs WHERE id=?').get(DEFAULT_ORG);
+            if (cur && legacyDefaults.includes(String(cur.name))) {
+                m.prepare('UPDATE orgs SET name=?, name_en=? WHERE id=?').run('总部', 'HQ', DEFAULT_ORG);
+            }
         }
         // v0.2.0 迁移（幂等）：任务绑定丢失标记 / 端点 schema 策略 / R4-N1 outbox 抢占时刻（滞留恢复按抢占计时）
         try {

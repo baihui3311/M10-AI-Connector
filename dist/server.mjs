@@ -23188,7 +23188,13 @@ var Store = class {
       CREATE INDEX IF NOT EXISTS ix_audit_ts ON audit_log(org_id, ts DESC);
     `);
     if (!m.prepare("SELECT id FROM orgs WHERE id=?").get(DEFAULT_ORG)) {
-      m.prepare("INSERT INTO orgs(id,name,name_en,slug,status,locked,created_at) VALUES(?,?,?,?,?,?,?)").run(DEFAULT_ORG, "\u603B\u90E8\u9ED8\u8BA4\u7EC4\u7EC7", "HQ Default", "org_default", "enabled", 1, Date.now());
+      m.prepare("INSERT INTO orgs(id,name,name_en,slug,status,locked,created_at) VALUES(?,?,?,?,?,?,?)").run(DEFAULT_ORG, "\u603B\u90E8", "HQ", "org_default", "enabled", 1, Date.now());
+    } else {
+      const legacyDefaults = ["\u603B\u90E8\u9ED8\u8BA4\u7EC4\u7EC7", "HQ Default", "\u9ED8\u8BA4\u7EC4\u7EC7", "Default Org", ""];
+      const cur = m.prepare("SELECT name,name_en FROM orgs WHERE id=?").get(DEFAULT_ORG);
+      if (cur && legacyDefaults.includes(String(cur.name))) {
+        m.prepare("UPDATE orgs SET name=?, name_en=? WHERE id=?").run("\u603B\u90E8", "HQ", DEFAULT_ORG);
+      }
     }
     try {
       this.meta.exec("ALTER TABLE tasks ADD COLUMN bind_lost INTEGER NOT NULL DEFAULT 0");

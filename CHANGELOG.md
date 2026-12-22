@@ -2,6 +2,11 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.3.8 - 2026-12-22
+
+### Changed
+- 默认组织默认显示名改为「总部」（name_en=HQ）：新装 bootstrap 直建「总部」；升级实例仅在现有 org_default 名称仍为旧默认占位（总部默认组织/HQ Default/默认组织/Default Org/空）时迁移改名，**用户自定义名不动**。面板组织切换器在 orgs 为空/接口失败时兜底显示「总部」。
+
 ## v0.3.7 - 2026-12-22
 
 ### Fixed
