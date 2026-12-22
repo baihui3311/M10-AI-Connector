@@ -2,6 +2,16 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.4.2 - 2026-12-22
+
+### Fixed（0.4.1 R9 改动引入的三缺陷）
+- **P1/P2 功能回归**：401 重载窗口判定移入 `if (x.http === 401)` 分支内——0.4.1 判定位于 .then 顶层，频繁轮询的成功响应不断刷新 m10-401-reloaded-at 时间戳，真 401 到来时窗口被占满 → 永不重载却提示「已自动刷新过」。现成功/非 401 响应不触碰时间戳。
+- **P2 storage 异常方向**：catch 分支 canReload 修正为 false（sessionStorage 不可用时 401 不重载，杜绝无限重载循环；0.4.0 行为同款）。
+- **P3 inject 竞态**：ctx.inject 异步回调开头加 disposed 守卫——dispose 后回调触发不注册监听、不泄漏。
+
+### Tests
+- mount-test 新增 R10 时序断言 ×4（A 成功响应不触时间戳 / B 401 窗口内只重载一次且文案一致 / C storage 异常不重载 / D inject dispose 守卫——旧代码下 A 必红）。
+
 ## v0.4.1 - 2026-12-22
 
 ### Fixed（复审 P3a/P3b）

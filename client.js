@@ -30,22 +30,28 @@ window.__ModuleLoader__.load({
       return fetch('ai-connector/api/' + op, opts)
         .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; }); })
         .then(function (x) {
-          // R9-b（0.4.1）：401 自动 cache-bypass 重载带时间戳窗口（60s 内只重载一次，超窗口允许再次），
-          // 修复 0.4.0 永久标记导致的「文案说已刷新、行为不刷新」矛盾。
-          var canReload = false;
-          try {
-            var last = Number(window.sessionStorage.getItem('m10-401-reloaded-at') || '0');
-            if (Date.now() - last >= 60000) { window.sessionStorage.setItem('m10-401-reloaded-at', String(Date.now())); canReload = true; }
-          } catch (e) { canReload = true; }
-          if (x.http === 401 && canReload) {
-            window.location.reload();
-            return { http: 401, j: null }; // reload 已发起，占位返回（页面即将卸载）
+          // R9-c（0.4.2）：401 自动 cache-bypass 重载的窗口判定**只在 401 分支内**触碰时间戳——
+          // 0.4.1 缺陷：判定在 .then 顶层，频繁轮询的成功响应也会刷新 m10-401-reloaded-at，
+          // 真 401 到来时窗口被占满 → 永不重载却提示「已自动刷新过」。
+          // sessionStorage 不可用（写入抛异常）时 canReload=false 不重载，杜绝无限重载循环（0.4.0 同款语义）。
+          if (x.http === 401) {
+            var canReload = false;
+            try {
+              var last = Number(window.sessionStorage.getItem('m10-401-reloaded-at') || '0');
+              if (Date.now() - last >= 60000) { window.sessionStorage.setItem('m10-401-reloaded-at', String(Date.now())); canReload = true; }
+            } catch (e) { canReload = false; }
+            if (canReload) {
+              window.location.reload();
+              return { http: 401, j: null }; // reload 已发起，占位返回（页面即将卸载）
+            }
+            var err401 = new Error('capability token 缺失或不符（已自动刷新过，请手动强刷页面）');
+            err401.code = 'http_401';
+            throw err401;
           }
           // R5：HTTP 200 但 ok:false（server 端错误出参）同样走 reject——否则视图拿到缺 stats 的出参读字段崩溃
           if (x.http === 200 && x.j && x.j.ok !== false) return x.j;
           var e = (x.j && x.j.error) || {};
-          var msg401 = canReload ? 'capability token 缺失或不符（即将自动刷新）' : 'capability token 缺失或不符（已自动刷新过，请手动强刷页面）';
-          var err = new Error(e.message || (x.http === 401 ? msg401 : x.http === 403 ? '跨源请求被拒绝' : x.http === 502 ? '后端不可用' : '请求失败 HTTP ' + x.http));
+          var err = new Error(e.message || (x.http === 403 ? '跨源请求被拒绝' : x.http === 502 ? '后端不可用' : '请求失败 HTTP ' + x.http));
           err.code = e.code || 'http_' + x.http;
           throw err;
         })

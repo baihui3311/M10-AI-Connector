@@ -188,6 +188,7 @@ export function setupWebPanel(ctx, callTool) {
       disposeInject = null;
       try {
         ctx.inject?.(['webServer'], (webCtx) => {
+          if (disposed) return; // R10（0.4.2）：dispose 后异步回调才触发时不注册监听、不泄漏
           if (typeof webCtx?.on !== 'function') return;
           disposeInject = webCtx.on('webserver/index-inject', (table) => { table.push(tokenInjection(token)); }, { global: true });
         });
