@@ -64,6 +64,7 @@ npm install
 npm run build          # tsc 编译 + glue 拷贝 + client.js 拼接 + preset.md 生成
 npm run smoke          # MCP stdio 冒烟（136 断言）+ 面板挂载冒烟（49 断言）
 npm pack               # 出 dsh-ai-connector-0.3.x.tgz（示例 0.3.7）
+排障：包内 scripts/diagnose-backend.mjs 可拷到目标机 node 直跑（Node/node:sqlite/已装版本/stdio 探针/数据目录可写性诊断）
 
 # 安装到 DSH profile（宿主 CLI）
 dsh plugin --profile <p> add ./dsh-ai-connector-0.3.x.tgz

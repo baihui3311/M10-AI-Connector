@@ -242,9 +242,11 @@ try {
   st = await waitTerminal(r.v.call_id, 20000);
   assert(st.status === 'completed' || st.status === 'failed', 'M11：死会话不复用（驱逐后重连或显式失败）', st);
   const upJs = fs.readFileSync(path.join(root, 'dist', 'upstream.js'), 'utf8');
-  const srvMjs = fs.readFileSync(path.join(root, 'dist', 'server.mjs'), 'utf8');
+  const srvMjs = fs.readFileSync(path.join(root, 'dist', 'server.main.mjs'), 'utf8');
+  const srvThin = fs.readFileSync(path.join(root, 'dist', 'server.mjs'), 'utf8');
   assert(upJs.includes('onclose') && upJs.includes('sessions.delete'), 'M11 白盒：上游 onclose 驱逐会话缓存（产物）');
-  assert(/stdin\.on\(\s*['"]end['"]/.test(srvMjs) && srvMjs.includes('shutdown'), 'M11 白盒：server stdio 断开即退出（产物，引号无关）');
+  assert(/stdin\.on\(\s*['"]end['"]/.test(srvMjs) && srvMjs.includes('shutdown'), 'M11 白盒：server 主体 stdio 断开即退出（server.main.mjs，引号无关）');
+  assert(/import\(['"]\.\/server\.main\.mjs['"]\)/.test(srvThin), 'M11 白盒：薄入口动态加载主体（0.4.4 入口薄封装，引号无关）');
 
   /* —— H2 对照：query 注入仍工作 —— */
   r = await call('api_create', { name: 'QueryKey', base_url: base, auth: 'apikey',

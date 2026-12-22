@@ -11,7 +11,7 @@ let failed = 0;
 const ok = (cond, name, extra) => { if (cond) console.log('  ✓', name); else { failed++; console.error('  ✗', name, extra ?? ''); } };
 
 /* 1) files 白名单（P2 收窄方案） */
-const EXPECT_FILES = ['dist/server.mjs', 'dist/glue', 'cordis.patch.yml', 'preset.md', 'README.md', 'client.js', 'CHANGELOG.md'];
+const EXPECT_FILES = ['dist/server.mjs', 'dist/server.main.mjs', 'dist/glue', 'cordis.patch.yml', 'preset.md', 'README.md', 'client.js', 'CHANGELOG.md', 'scripts/diagnose-backend.mjs'];
 ok(JSON.stringify(pkg.files) === JSON.stringify(EXPECT_FILES), 'files 白名单与 P2 收窄方案一致', JSON.stringify(pkg.files));
 
 /* 2) files 无重复项 */

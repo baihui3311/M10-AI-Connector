@@ -1,4 +1,5 @@
-/* build：tsc 编译 src → dist（.ts→.js 重写）；dist/server.js → dist/server.mjs；glue-src → dist/glue；拼接 client.js */
+/* build：tsc 编译 src → dist（.ts→.js 重写）；主体 bundle → dist/server.main.mjs；
+   薄入口（node:sqlite 守卫）→ dist/server.mjs；glue-src → dist/glue；拼接 client.js；preset.md 单源生成 */
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,42 +12,33 @@ const sh = (cmd) => { execSync(cmd, { cwd: root, stdio: 'inherit' }); };
 // 1) tsc：src/**/*.ts → dist/**/*.js（rewriteRelativeImportExtensions）
 sh('npx tsc -p tsconfig.json');
 
-// 2) server 入口改名为 dist/server.mjs（exports ./server 固定指向）
+// 2) 主体：dist/server.js 经 esbuild 内联 SDK → dist/server.main.mjs（R12/0.4.4：dependencies 为空的市场硬条件）
 const serverJs = path.join(root, 'dist', 'server.js');
-const serverMjs = path.join(root, 'dist', 'server.mjs');
-fs.copyFileSync(serverJs, serverMjs);
-fs.rmSync(serverJs, { force: true });
-
-// 2b) esbuild 打包：把 @modelcontextprotocol/sdk 等运行时依赖内联进 server.mjs，使 dependencies 为空（市场硬条件）
-const serverBundleTmp = serverMjs + '.bundled.mjs';
+const serverMainMjs = path.join(root, 'dist', 'server.main.mjs');
 await esbuild({
-  entryPoints: [serverMjs],
+  entryPoints: [serverJs],
   bundle: true,
   platform: 'node',
   format: 'esm',
   target: 'node22',
-  banner: { js: [
-    "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
-    "// R11 fail-fast：Node < 22.5 无内置 node:sqlite，静态 import 阶段即崩（裸 ERR_UNKNOWN_BUILTIN_MODULE）——",
-    "// 在任何 import 之前给出可读指引（esbuild banner 位于全部 import 语句之前，必然先执行）。",
-    "(function () {",
-    "  try { require('node:sqlite'); } catch (e) {",
-    "    console.error('[dsh-ai-connector] 本插件需要 Node ≥ 22.5（内置 node:sqlite 模块），当前 Node ' + process.versions.node + '。');",
-    "    console.error('[dsh-ai-connector] 请升级 Node（https://nodejs.org）或使用 DSH 宿主自带 runtime 后重启宿主。');",
-    "    process.exit(1);",
-    "  }",
-    "})();",
-  ].join('\n') },
-  outfile: serverBundleTmp,
+  outfile: serverMainMjs,
   external: ['@deepseek-ai/*'],
   legalComments: 'none',
   logLevel: 'info',
 });
-fs.rmSync(serverMjs, { force: true });
-fs.renameSync(serverBundleTmp, serverMjs);
-console.log('[build] server.mjs bundled (SDK inlined)');
+fs.rmSync(serverJs, { force: true });
+console.log('[build] server.main.mjs bundled (SDK inlined)');
 
-// 3) glue（纯 JS，无宿主类型依赖）：glue-src → dist/glue
+// 3) 薄入口：scripts/server-thin-entry.mjs → dist/server.mjs（R12/0.4.4 P1/P2）——
+//    builtinModules 清单判定 node:sqlite 可用性（不触发内置模块解析；DSH_FAKE_OLD_NODE=1 为测试钩子），
+//    旧 Node 先得到可读中文提示并 exit(1)，可用时动态 import('./server.main.mjs')。
+//    glue 的 stdio 挂载路径（dist/server.mjs）不变。顺序必须在主体 bundle 之后（覆盖占位文件）。
+const serverMjs = path.join(root, 'dist', 'server.mjs');
+const thinEntrySrc = path.join(root, 'scripts', 'server-thin-entry.mjs');
+fs.cpSync(thinEntrySrc, serverMjs);
+console.log('[build] server.mjs thin entry installed (node:sqlite guarded)');
+
+// 4) glue（纯 JS，无宿主类型依赖）：glue-src → dist/glue
 const glueOut = path.join(root, 'dist', 'glue');
 fs.rmSync(glueOut, { recursive: true, force: true });
 fs.mkdirSync(glueOut, { recursive: true });
@@ -54,7 +46,7 @@ for (const f of fs.readdirSync(path.join(root, 'glue-src'))) {
   fs.copyFileSync(path.join(root, 'glue-src', f), path.join(glueOut, f));
 }
 
-// 4) client.js：client-src 分段拼接（i18n → ui 基建 → 视图 → 壳；css 内联注入）。分段齐备才产出。
+// 5) client.js：client-src 分段拼接（i18n → ui 基建 → 视图 → 壳；css 内联注入）。分段齐备才产出。
 const partFiles = fs.readdirSync(path.join(root, 'client-src')).filter(f => f.endsWith('.js')).sort();
 if (partFiles.length) {
   const order = ['00-head.js', '10-css.js', '20-i18n.js', '30-ui.js', '40-views-overview.js', '41-views-connectors.js',
@@ -69,7 +61,7 @@ if (partFiles.length) {
   console.warn('[build] client-src 为空，跳过 client.js（先跑 server/glue 冒烟）');
 }
 
-// 5) preset.md：从 dist/preset.js（PRESET_TEXT，单一源）自动生成——消除 src/preset.ts 与 preset.md 手工副本漂移（R5 收口）
+// 6) preset.md：从 dist/preset.js（PRESET_TEXT，单一源）自动生成——消除 src/preset.ts 与 preset.md 手工副本漂移（R5 收口）
 const { PRESET_TEXT } = await import(pathToFileURL(path.join(root, 'dist', 'preset.js')).href);
 const presetHeader = '# preset · M10 AI Connector 接入助手引导（自动生成）\n\n'
   + '> English key points: configure third-party WebAPI / MCP connectors, map and validate responses into local SQLite, unified logs & exception tickets. Follow the standard flows below; call `schedule_create` (host-native) with `host_schedule_request` **verbatim**; destructive actions require `ask_user_question`; never echo secrets; ask the user for `org_id` when multiple organizations are enabled and unspecified.\n\n'
