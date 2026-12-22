@@ -92,6 +92,6 @@ dsh --profile <p>      # 启动宿主，侧栏出现 AI Connector（order 56）
 
 ## 安全要点
 
-- **面板鉴权双凭证（0.3.7+）**：capability token（每次宿主启动随机、经 index 注入）或宿主会话 cookie `dsh-auth-*`（HttpOnly + SameSite=Strict，宿主签发）二选一放行；cookie 存在即证明来自经鉴权流程加载的客户端（含桌面协议转发形态），不引入新跨站风险。
+- **面板鉴权（0.4.0 安全版）**：capability token 为**唯一凭证**（每次宿主启动随机轮换、经宿主 index 注入下发；index-inject 监听在 webServer 上下文订阅并带 Cordis `{ global: true }` 全局兜底，渲染不依赖 HTML 缓存）。0.3.7 曾引入的 `dsh-auth-*` cookie 凭证已**撤销**——cookie 按主机共享不看端口且被自动携带，「存在 cookie 即身份」会开启 CSRF/本地越权向量（本机其他端口页面可种 cookie 后直调面板 API）。收到 401 时面板自动绕缓存重载一次（sessionStorage 一次性标记防循环）。
 
 密钥只存本机 meta.db（出参脱敏、禁走环境变量）；面板同源路由 + capability token + op 白名单；审计来源标注为运营归因字段、非安全边界；SMTP 支持 STARTTLS/TLS，默认明文端口建议内网使用。完整声明见 `plugin/README.md`。

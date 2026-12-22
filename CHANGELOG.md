@@ -2,6 +2,13 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.4.0 - 2026-12-22（安全版本）
+
+### Security（撤销 0.3.7 cookie 凭证，关闭 CSRF/本地越权向量）
+- **撤销 0.3.7 双凭证中的 cookie 分支**：`dsh-auth-*` cookie 按主机共享不看端口、由浏览器自动携带（SameSite=Strict 下同站其他端口页面同样携带），且值可被本机其他端口页面种下——「存在 cookie 即身份」使 Origin 防线在凭 cookie 路径上失效（CSRF/本地越权风险）。回到 **capability token 为唯一凭证**：有效 token 放行（Origin 不限，含桌面 `dsh-app://` 形态与无 Origin）；无/错 token 同源 → 401；跨源 → 403。
+- **token 交付加固（处理 0.3.6 缺口）**：index-inject 监听改为在 webServer 上下文内订阅（`ctx.inject(['webServer'], webCtx => webCtx.on(...))`，范式 remote-access 同款）并加 Cordis `{ global: true }` 全局监听选项兜底（跨 scope 收听）；事件每次 emit fresh 收集、订阅者 push 当前 live token，index 渲染不依赖 HTML 缓存。
+- **client 401 自动绕缓存重载**：收到 401 且本会话未重载过 → 自动 `location.reload()` 一次（sessionStorage 标记防循环），桌面缓存旧 index 不再需要手动强刷。
+
 ## v0.3.9 - 2026-12-22
 
 ### Added（数据安全硬保证）

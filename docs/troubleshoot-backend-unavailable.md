@@ -8,7 +8,7 @@
 2. **杀毒 / EDR 拦截子进程**：stdio server 由宿主 spawn `node dist/server.mjs`。杀毒软件隔离/拦截 node 子进程或脚本目录时同样表现为后端不可用。自检：任务管理器确认存在 `…\dsh-ai-connector\dist\server.mjs` 的 node 进程；修复：将 DSH 安装目录与 `%LOCALAPPDATA%\<插件数据目录>` 加入白名单。
 3. **数据目录不可写**：插件写 `%LOCALAPPDATA%\dsh-ai-connector`（meta.db/data.db/exports）。目录只读或被重定向时初始化失败。自检：手动创建/写入该目录下临时文件；修复：以管理员运行一次或修正 ACL。
 4. **包完整性**：市场/npm 安装包应含 12 个文件（`dist/server.mjs`、`dist/glue/*`、`client.js`、`CHANGELOG.md` 等）。缺失（如老版本残留覆盖）→ remove 后重新 add。
-5. **桌面宿主跨源 403（0.3.6 及更早）**：桌面壳渲染器走自定义协议 `dsh-app://`，旧版同源防线会把「无有效 capability token 的请求」误判跨源。**0.3.7 起为双凭证**：有效 capability token **或** 任意 `dsh-auth-*` 宿主会话 cookie 二选一放行；升级到 ≥ 0.3.7 并强刷面板即可。
+5. **桌面宿主 401/403（token 交付）**：桌面壳渲染器走自定义协议 `dsh-app://`，缓存页可能内嵌旧启动 token → 401（0.4.0 起面板收到 401 会**自动绕缓存重载一次**，无需手动强刷）；升级 ≥ 0.4.0 后 token 注入经 webServer 上下文订阅 + `{global:true}` 全局兜底，渲染每次携带当次启动最新 token。仍 403（无 token 跨源）属防线正常工作，按宿主 URL 重新进入面板即可。
 
 ## 一键诊断脚本
 

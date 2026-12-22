@@ -29,10 +29,16 @@ window.__ModuleLoader__.load({
       return fetch('ai-connector/api/' + op, opts)
         .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; }); })
         .then(function (x) {
+          // R8-sec（0.4.0）：401 时自动做一次 cache-bypass 重载——桌面 webview 可能缓存旧 index
+          // HTML（内嵌旧启动 token）；sessionStorage 一次性标记防循环（每会话仅重载一次）。
+          if (x.http === 401 && (function () { try { if (window.sessionStorage.getItem('m10-401-reloaded')) return false; window.sessionStorage.setItem('m10-401-reloaded', '1'); } catch (e) { return false; } return true; })()) {
+            window.location.reload();
+            return { http: 401, j: null }; // reload 已发起，占位返回（页面即将卸载）
+          }
           // R5：HTTP 200 但 ok:false（server 端错误出参）同样走 reject——否则视图拿到缺 stats 的出参读字段崩溃
           if (x.http === 200 && x.j && x.j.ok !== false) return x.j;
           var e = (x.j && x.j.error) || {};
-          var err = new Error(e.message || (x.http === 401 ? 'capability token 缺失或不符（请刷新页面）' : x.http === 403 ? '跨源请求被拒绝' : x.http === 502 ? '后端不可用' : '请求失败 HTTP ' + x.http));
+          var err = new Error(e.message || (x.http === 401 ? 'capability token 缺失或不符（已自动刷新，请重试）' : x.http === 403 ? '跨源请求被拒绝' : x.http === 502 ? '后端不可用' : '请求失败 HTTP ' + x.http));
           err.code = e.code || 'http_' + x.http;
           throw err;
         })
