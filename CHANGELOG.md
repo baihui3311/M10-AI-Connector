@@ -2,6 +2,12 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.4.5 - 2026-12-23
+
+### Fixed（P0：Node 22.x 实验性内置模块误判）
+- **薄入口判定改 try-require 实测**：0.4.4 用 `module.builtinModules` 清单判定 node:sqlite——实验性内置模块（Node 22.x 的 node:sqlite）**不在清单里**，engines 支持的 ^22.19 全部被误判缺失 → server 起不来。改为 `try { require("node:sqlite"); … }` 实际加载探测（对所有 22.x/24+ 准确），失败才提示并 exit(1)；DSH_FAKE_OLD_NODE 测试钩子保留。
+- **防回归断言**：mount-test 源级固化「薄入口判定必须 try-require 实测、不得用 builtinModules 清单判断 node:sqlite」。
+
 ## v0.4.4 - 2026-12-23
 
 ### Fixed（P1/P2：fail-fast banner 在 ESM 链接阶段实际不可达）

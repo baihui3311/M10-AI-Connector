@@ -445,6 +445,10 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
   // R11-C：node:sqlite 缺失 fail-fast（薄入口源 + dist 产物双源断言）
   assert(fs.readFileSync(path.join(pluginRoot, "scripts", "server-thin-entry.mjs"), "utf8").includes("本插件需要 Node ≥ 22.5"), "R11-C：薄入口 fail-fast 友好报错在源（node:sqlite 缺失→提示升级 Node）");
   assert(fs.readFileSync(path.join(pluginRoot, "dist", "server.mjs"), "utf8").includes("server.main.mjs"), "R11-C：dist 薄入口动态加载主体（产物级）");
+  // ══ R12（0.4.5 P0 防回归）：薄入口判定必须 try-require 实测（builtinModules 清单判 node:sqlite 在 22.x 全误判）══
+  const thinSrc = fs.readFileSync(path.join(pluginRoot, "scripts", "server-thin-entry.mjs"), "utf8");
+  assert(thinSrc.includes("require('node:sqlite')") && thinSrc.includes("__hasSqlite = true"), "R12：薄入口判定为 try-require 实测（真实加载 node:sqlite）");
+  assert(!thinSrc.includes("builtinModules.indexOf('node:sqlite')") && !thinSrc.includes("builtinModules.includes(\"node:sqlite\")"), "R12：不得用 builtinModules 清单判定 node:sqlite（22.x 实验性模块误判缺陷防回归）");
   // R11-C：node:sqlite 缺失 fail-fast（薄入口源 + dist 产物双源断言）
   assert(fs.readFileSync(path.join(pluginRoot, "scripts", "server-thin-entry.mjs"), "utf8").includes("本插件需要 Node ≥ 22.5"), "R11-C：薄入口 fail-fast 友好报错在源（node:sqlite 缺失→提示升级 Node）");
   assert(fs.readFileSync(path.join(pluginRoot, "dist", "server.mjs"), "utf8").includes("server.main.mjs"), "R11-C：dist 薄入口动态加载主体（产物级）");
