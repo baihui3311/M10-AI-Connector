@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const pluginRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8')).version;
@@ -425,6 +425,27 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
   const regPos = afterCb.indexOf("disposeInject = webCtx.on");
   assert(guardPos >= 0 && regPos >= 0 && guardPos < regPos,
     "R10-D：inject 回调 disposed 守卫先于监听注册（dispose 后不注册不泄漏）");
+  // ══ R11（0.4.3）：marker 宿主兼容降级（createPanelCallTool 单测，严格校验桩下必验）══
+  const webMod = await import(pathToFileURL(path.join(pluginRoot, "dist", "glue", "web.js")));
+  let r11Calls = [];
+  let r11Mode = "strict"; // strict：带 __m10_audit 的调用返回 invalid_params（模拟严格校验宿主）
+  const fakeExecute = async (input) => {
+    r11Calls.push(JSON.stringify(input.arguments));
+    if (r11Mode === "strict" && input.arguments && input.arguments.__m10_audit) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: "invalid_params", message: "Unknown argument: __m10_audit" } }) }] };
+    return { content: [{ type: "text", text: JSON.stringify({ ok: true }) }] };
+  };
+  const webModPanel = webMod.createPanelCallTool(fakeExecute, function (id) { return id; }, null);
+  const r11First = await webModPanel("dashboard_stats", {});
+  assert(r11First && r11First.ok === true, "R11-A：严格校验宿主下 marker 降级重试后调用成功");
+  assert(r11Calls.length === 2 && r11Calls[0].includes("__m10_audit") && !r11Calls[1].includes("__m10_audit"),
+    "R11-A：两次调用（首带 marker → 重试无 marker）");
+  const r11Second = await webModPanel("dashboard_stats", {});
+  assert(r11Second && r11Second.ok === true && r11Calls.length === 3,
+    "R11-B：marker 不受支持已记忆——后续调用不再带 marker（单次调用即成功）");
+  // R11-C：node:sqlite 缺失 fail-fast（server.mjs banner 源断言）
+  const serverBundleSrc = fs.readFileSync(path.join(pluginRoot, "dist", "server.mjs"), "utf8");
+  assert(serverBundleSrc.includes("本插件需要 Node ≥ 22.5") && serverBundleSrc.includes("require('node:sqlite')"),
+    "R11-C：server.mjs 入口 fail-fast 友好报错（node:sqlite 缺失→提示升级 Node）");
   // R9-a（0.4.1）：订阅单路径固化——webCtx 单注册（无插件 ctx 兜底并存 → 无重复 push / 无 disposer 覆盖）
   assert(glueWebSrc.includes("disposeInject = webCtx.on("), "R9-a：disposeInject 单赋值走 webCtx.on");
   assert(!glueWebSrc.includes("ctx.on('webserver/index-inject'"), "R9-a：插件 ctx 兜底直订阅已移除（无双路径并存）");

@@ -1,4 +1,13 @@
 import { createRequire } from 'module'; const require = createRequire(import.meta.url);
+// R11 fail-fast：Node < 22.5 无内置 node:sqlite，静态 import 阶段即崩（裸 ERR_UNKNOWN_BUILTIN_MODULE）——
+// 在任何 import 之前给出可读指引（esbuild banner 位于全部 import 语句之前，必然先执行）。
+(function () {
+  try { require('node:sqlite'); } catch (e) {
+    console.error('[dsh-ai-connector] 本插件需要 Node ≥ 22.5（内置 node:sqlite 模块），当前 Node ' + process.versions.node + '。');
+    console.error('[dsh-ai-connector] 请升级 Node（https://nodejs.org）或使用 DSH 宿主自带 runtime 后重启宿主。');
+    process.exit(1);
+  }
+})();
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -25325,7 +25334,14 @@ var PRESET_TEXT = `\u4F60\u662F M10 AI Connector\uFF08dsh-ai-connector\uFF09\u76
 /connector \u603B\u89C8 \xB7 /connector api [list|new|test|on|off] \xB7 /connector mcp [list|new|test|tools|on|off] \xB7 /connector call <\u8FDE\u63A5\u5668> <\u7AEF\u70B9\u6216\u5DE5\u5177> [--dry] \xB7 /connector logs \xB7 /connector audit [\u5173\u952E\u8BCD] \xB7 /connector exceptions \xB7 /connector retry <\u5DE5\u5355\u53F7> \xB7 /connector settings`;
 
 // dist/server.mjs
-var store = new Store();
+var store;
+try {
+  store = new Store();
+} catch (e) {
+  console.error("[dsh-ai-connector] \u6570\u636E\u76EE\u5F55\u521D\u59CB\u5316\u5931\u8D25\uFF1A" + String(e.message ?? e));
+  console.error("[dsh-ai-connector] \u8BF7\u68C0\u67E5 " + (process.env.AI_CONNECTOR_HOME || "%LOCALAPPDATA%\\dsh-ai-connector") + " \u7684\u5199\u6743\u9650\uFF08\u6740\u6BD2/EDR \u53EF\u80FD\u62E6\u622A\u76EE\u5F55\u521B\u5EFA\uFF09\uFF0C\u6216\u4EE5\u7BA1\u7406\u5458\u8FD0\u884C\u4E00\u6B21\u5BBF\u4E3B\u3002");
+  process.exit(1);
+}
 var { tools, dispatch } = buildTools(store);
 var server = new Server(
   { name: "ai_connector", version: VERSION },

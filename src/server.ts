@@ -8,7 +8,15 @@ import { buildTools } from './tools.ts';
 import { closeAllUpstreams } from './upstream.ts';
 import { PRESET_TEXT } from './preset.ts';
 
-const store = new Store();
+// R11：数据目录初始化失败（权限/杀毒拦截 %LOCALAPPDATA% 创建）给出可读错误而非裸堆栈
+let store: import('./store.ts').Store;
+try {
+  store = new Store();
+} catch (e) {
+  console.error('[dsh-ai-connector] 数据目录初始化失败：' + String((e as Error).message ?? e));
+  console.error('[dsh-ai-connector] 请检查 ' + (process.env.AI_CONNECTOR_HOME || '%LOCALAPPDATA%\\dsh-ai-connector') + ' 的写权限（杀毒/EDR 可能拦截目录创建），或以管理员运行一次宿主。');
+  process.exit(1);
+}
 const { tools, dispatch } = buildTools(store);
 void tools;
 

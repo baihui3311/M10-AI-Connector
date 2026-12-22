@@ -2,6 +2,16 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.4.3 - 2026-12-22
+
+### Fixed（另一台电脑 Tool batch execution failed）
+- **__m10_audit marker 宿主兼容降级**（glue createPanelCallTool）：部分宿主/mcp-client 版本按入参 schema 校验时拒绝带 marker 的调用 → 面板全部数据接口失败。首次带 marker 调用若报参数类错误 → 自动去 marker 重试一次，并在连接生命周期内记忆降级（后续调用不再带）——两种宿主版本都能工作。注意：当前宿主 mcp-client 源码确认**无入参校验路径**（argsObj 原样透传），本防御针对未来宿主版本。
+- **server.mjs 入口 fail-fast**：esbuild banner 注入 Node/node:sqlite 探针（在任何 import 之前）——Node < 22.5 无内置 node:sqlite 时输出「本插件需要 Node ≥ 22.5」并退出（不再裸 ERR_UNKNOWN_BUILTIN_MODULE）；数据目录初始化失败同样输出可读错误（权限/杀毒指引）。
+- **现场诊断包**：scripts/diagnose-backend.mjs（零依赖，拷到目标机 node 直跑）——Node/node:sqlite/宿主与插件版本/安装副本 stdio 探针（含/不含 __m10_audit）/数据目录可写性/人读结论。
+
+### Tests
+- mount-test R11：严格校验桩降级重试 + marker 记忆 + fail-fast 源断言。
+
 ## v0.4.2 - 2026-12-22
 
 ### Fixed（0.4.1 R9 改动引入的三缺陷）

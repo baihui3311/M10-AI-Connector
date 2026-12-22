@@ -57,22 +57,39 @@ export const API_OPS = {
 };
 const TOOL_PREFIX = 'mcp__ai_connector__';
 
+// R11（0.4.3）：__m10_audit marker 宿主兼容探测——部分宿主/mcp-client 版本按工具入参 schema 校验时
+// 会拒绝带 marker 的调用（面板全部数据接口失败）。首次带 marker 调用若报参数类错误 → 自动去掉 marker
+// 重试一次，并在连接生命周期内记忆「marker 不受支持」（后续调用不再带），两种宿主版本都能工作。
+const PARAM_ERROR_PATTERN = /invalid_params|invalid param|unknown (param|argument|field|key)|unexpected (param|argument|field|key)|additionalProp|extra.?param|too many param|__m10_audit/i;
 export function createPanelCallTool(execute, brandCallId = (id) => id, getActor = null) {
+  let markerSupported = true; // 探测结果记忆（连接生命周期；未知时乐观假定支持）
   return async (tool, args, signal) => {
     // §15.2 审计来源：面板路径注入 marker（source=panel，actor=账号 name；外部 stdio server 拿不到会话身份，不臆造）。
     // server 端仅在 WRITE_OPS 成功后消费该 marker；普通键不进任何工具 schema 语义（handler 忽略未知顶层键）。
-    let auditArgs = args;
-    try {
-      const actor = getActor ? await getActor() : 'panel';
-      auditArgs = { ...(args ?? {}), __m10_audit: { source: 'panel', actor: actor || 'panel' } };
-    } catch { auditArgs = args; }
-    const result = await execute({
+    let callArgs = args;
+    if (markerSupported) {
+      try {
+        const actor = getActor ? await getActor() : 'panel';
+        callArgs = { ...(args ?? {}), __m10_audit: { source: 'panel', actor: actor || 'panel' } };
+      } catch { callArgs = args; }
+    }
+    const send = (a) => execute({
       callId: brandCallId(`${GLUE_CALL_PREFIX}${tool}-${Date.now()}`),
       name: `${TOOL_PREFIX}${tool}`,
-      arguments: auditArgs,
+      arguments: a,
       signal: signal ?? new AbortController().signal,
     });
-    return extractToolJson(result);
+    let result = await send(callArgs);
+    let json = extractToolJson(result);
+    // 探测降级：报参数类错误且请求确实带了 marker → 去 marker 重试一次并记忆（不再带）
+    if (markerSupported && json && json.ok === false && json.error && PARAM_ERROR_PATTERN.test(String(json.error.message ?? '') + ' ' + String(json.error.code ?? ''))) {
+      result = await send({ ...(args ?? {}) });
+      json = extractToolJson(result);
+      if (!(json && json.ok === false && json.error && PARAM_ERROR_PATTERN.test(String(json.error.message ?? '') + ' ' + String(json.error.code ?? '')))) {
+        markerSupported = false; // 去 marker 后成功 → 记忆降级
+      }
+    }
+    return json;
   };
 }
 
