@@ -2,6 +2,12 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.3.7 - 2026-12-22
+
+### Fixed
+- 桌面宿主（另一台电脑）0.3.6 仍报「跨源请求被拒绝」：请求未携有效 capability token（旧缓存页/注入缺失形态）且 Origin 被判跨源。鉴权升级为**双凭证**：有效 capability token（现状）或任意 `dsh-auth-*` 宿主会话 cookie（HttpOnly + SameSite=Strict，宿主签发，存在即证明来自经鉴权流程加载的客户端）二选一放行；同源无两者 → 401；跨源无两者 → 403。判定顺序经 mount-test 静态断言固化。
+- client 侧确认 token 为空仍照常发请求（服务端凭证判定兜底），无本地拦截分支。
+
 ## v0.3.6 - 2026-12-22
 
 ### Fixed

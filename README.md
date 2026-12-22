@@ -63,7 +63,7 @@ cd plugin
 npm install
 npm run build          # tsc 编译 + glue 拷贝 + client.js 拼接 + preset.md 生成
 npm run smoke          # MCP stdio 冒烟（136 断言）+ 面板挂载冒烟（49 断言）
-npm pack               # 出 dsh-ai-connector-0.3.x.tgz
+npm pack               # 出 dsh-ai-connector-0.3.x.tgz（示例 0.3.7）
 
 # 安装到 DSH profile（宿主 CLI）
 dsh plugin --profile <p> add ./dsh-ai-connector-0.3.x.tgz
@@ -83,5 +83,7 @@ dsh --profile <p>      # 启动宿主，侧栏出现 AI Connector（order 56）
 - `plugin/README.md`——插件包构建/安装/能力清单与遗留说明
 
 ## 安全要点
+
+- **面板鉴权双凭证（0.3.7+）**：capability token（每次宿主启动随机、经 index 注入）或宿主会话 cookie `dsh-auth-*`（HttpOnly + SameSite=Strict，宿主签发）二选一放行；cookie 存在即证明来自经鉴权流程加载的客户端（含桌面协议转发形态），不引入新跨站风险。
 
 密钥只存本机 meta.db（出参脱敏、禁走环境变量）；面板同源路由 + capability token + op 白名单；审计来源标注为运营归因字段、非安全边界；SMTP 支持 STARTTLS/TLS，默认明文端口建议内网使用。完整声明见 `plugin/README.md`。

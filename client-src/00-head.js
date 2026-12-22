@@ -18,6 +18,8 @@ window.__ModuleLoader__.load({
     function api(op, args) {
       var token = '';
       try { token = window.__AI_CONNECTOR_TOKEN__ || ''; } catch (e) { /* ignore */ }
+      // R7：token 为空也照常发请求——服务端双凭证判定（capability token 或宿主 dsh-auth-* 会话 cookie）兜底，
+      // 桌面态旧缓存页无 token 时由会话 cookie 放行，客户端不做本地拦截。
       var opts = {
         method: 'POST', cache: 'no-store',
         headers: { 'content-type': 'application/json', 'x-ai-connector-token': token },

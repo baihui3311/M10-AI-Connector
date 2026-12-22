@@ -370,6 +370,11 @@ var apiLatest = vm.runInContext("(function(el){ var kids = el && el.children || 
 assert(!apiLatest.includes("Cannot read") && !apiLatest.includes("reading 'api'"),
   "R6：DB 空结构兜底下 API 视图最新子树降级渲染（无 Uncaught TypeError，规避累积伪影）");
 vm.runInContext("APP.goto(\"overview\")", sandboxWindow);
+// R6-h：双凭证判定（glue-src/web.js 源断言）——token 放行 → cookie 放行 → 同源 401 → 跨源 403 的判定顺序固化
+const glueWebSrc = fs.readFileSync(path.join(pluginRoot, 'glue-src', 'web.js'), 'utf8');
+assert(glueWebSrc.includes('const hasToken = checkToken(req, token)'), 'R6-h：token 判定先行（有效 token 无条件放行）');
+assert(glueWebSrc.includes("hasHostSession = cookies.split(';').some(seg => seg.trim().startsWith('dsh-auth-'))"), 'R6-h：dsh-auth-* 会话 cookie 凭证分支存在');
+assert(glueWebSrc.indexOf('const hasToken') < glueWebSrc.indexOf('statusCode = 401') && glueWebSrc.indexOf('hasHostSession') < glueWebSrc.indexOf('statusCode = 401'), 'R6-h：双凭证分支先于 401/403 兜底（判定顺序固化）');
 await flush();
 OP_STUBS.dashboard_stats = DASH; // 还原
 // R5-e：组织下拉非空（数据正常时列出 orgs——与 P1 根因同源验证）

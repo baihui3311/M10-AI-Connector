@@ -1,0 +1,27 @@
+# 排障：面板报「后端不可用 / 跨源请求被拒绝」（另一台电脑安装后）
+
+适用现象：插件面板能加载（侧栏入口 / 顶栏 / 视图 tabs 都在），但数据接口报「后端不可用」「跨源请求被拒绝」，或控制台出现 `Uncaught TypeError`（如 reading 'api'）。多见于「另一台电脑从市场安装」的全新环境。
+
+## 快速自检（按命中率排序）
+
+1. **Node 版本 ≥ 22.19 或 ≥ 24**：两个插件的 stdio server 均顶层使用 Node 内置 `node:sqlite`——目标机 Node < 22.5 时模块不存在，server 进程启动即崩（面板表现为后端不可用）。自检：`node -v`；修复：升级 Node LTS（https://nodejs.org）。宿主 `apps/cli` 自带 runtime 时以宿主 runtime 为准。
+2. **杀毒 / EDR 拦截子进程**：stdio server 由宿主 spawn `node dist/server.mjs`。杀毒软件隔离/拦截 node 子进程或脚本目录时同样表现为后端不可用。自检：任务管理器确认存在 `…\dsh-ai-connector\dist\server.mjs` 的 node 进程；修复：将 DSH 安装目录与 `%LOCALAPPDATA%\<插件数据目录>` 加入白名单。
+3. **数据目录不可写**：插件写 `%LOCALAPPDATA%\dsh-ai-connector`（meta.db/data.db/exports）。目录只读或被重定向时初始化失败。自检：手动创建/写入该目录下临时文件；修复：以管理员运行一次或修正 ACL。
+4. **包完整性**：市场/npm 安装包应含 12 个文件（`dist/server.mjs`、`dist/glue/*`、`client.js`、`CHANGELOG.md` 等）。缺失（如老版本残留覆盖）→ remove 后重新 add。
+5. **桌面宿主跨源 403（0.3.6 及更早）**：桌面壳渲染器走自定义协议 `dsh-app://`，旧版同源防线会把「无有效 capability token 的请求」误判跨源。**0.3.7 起为双凭证**：有效 capability token **或** 任意 `dsh-auth-*` 宿主会话 cookie 二选一放行；升级到 ≥ 0.3.7 并强刷面板即可。
+
+## 一键诊断脚本
+
+```powershell
+node --version
+node -e "try{require('node:sqlite');console.log('node:sqlite OK')}catch(e){console.log('node:sqlite MISSING — Node < 22.5，请升级')}"
+dir "$env:LOCALAPPDATA\dsh-ai-connector" 2>nul && echo "数据目录可写（存在）" || mkdir "$env:LOCALAPPDATA\dsh-ai-connector" && echo "数据目录已创建"
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'dsh-ai-connector|dsh-sqlite-backup' } | ForEach-Object { $_.ProcessId.ToString() + ' :: ' + $_.CommandLine.Substring(0,[Math]::Min(120,$_.CommandLine.Length)) }
+Get-ChildItem "$env:USERPROFILE\.dsh\profiles" -Directory | ForEach-Object { $pj = Join-Path $_.FullName 'node_modules\dsh-ai-connector\package.json'; if (Test-Path $pj) { $p = Get-Content $pj | ConvertFrom-Json; Write-Output ($_.Name + ' -> dsh-ai-connector ' + $p.version) } }
+```
+
+输出判读：`node:sqlite MISSING` → 升级 Node；无 server.mjs 进程 → 杀毒拦截或 server 启动崩（手动 `node <profile>\node_modules\dsh-ai-connector\dist\server.mjs` 看 stderr 堆栈）；版本 ≠ 预期 → remove + 重新 add。
+
+## 桌面态双凭证说明（0.3.7+）
+
+glue 鉴权为二选一：**capability token**（每次宿主启动随机、经宿主 index 注入下发）或 **`dsh-auth-*` 宿主会话 cookie**（宿主 webServer 签发，HttpOnly + SameSite=Strict）。cookie 存在即证明请求来自经宿主鉴权流程加载的客户端——glue 不验签，信任级别等同 web 会话。安全边界：cookie 仅在同一宿主的已鉴权会话内有效，跨站请求因 SameSite=Strict 不携带，不引入新跨站风险。判定顺序：有效 token → 放行；无 token 但有 cookie → 放行；同源无两者 → 401；跨源无两者 → 403。

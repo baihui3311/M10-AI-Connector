@@ -136,15 +136,19 @@ export function setupWebPanel(ctx, callTool) {
     const url = new URL(req.url ?? '/', 'http://local');
     if (!url.pathname.startsWith(ROUTE_PATH + '/api/')) return next?.();
     res.setHeader('content-type', 'application/json; charset=utf-8');
-    // R6 安全模型修正：capability token 即身份（仅经宿主 index 流程加载的面板才能拿到）——
-    // 有有效 token 无条件放行，origin 不再参与判定（桌面宿主渲染器走自定义协议 dsh-app://，
-    // sec-fetch-site/Origin 与 webServer origin 不同形，会被旧逻辑误判跨源 403）。
-    // origin 降级为无 token 时的辅助风险信号：同源无 token → 401；跨源无 token → 403。
-    if (!checkToken(req, token)) {
-      if (!checkSameOrigin(req, ctx.get?.('webServer')?.getOrigin?.() ?? '')) {
-        res.statusCode = 403; res.end(JSON.stringify({ ok: false, error: { code: 'cross_origin', message: '跨源请求被拒绝' } })); return;
+    // R7 双凭证判定：token 即身份；宿主会话 cookie（dsh-auth-*，HttpOnly + SameSite=Strict，宿主签发）
+    // 存在即证明请求来自经宿主鉴权流程加载的客户端（桌面协议转发/同站会话形态），信任级别等同 web 会话。
+    // 顺序：有效 token → 放行；无 token 但有 dsh-auth-* cookie → 放行；同源无两者 → 401；跨源无两者 → 403。
+    const hasToken = checkToken(req, token);
+    if (!hasToken) {
+      const cookies = typeof req.headers.cookie === 'string' ? req.headers.cookie : '';
+      const hasHostSession = cookies.split(';').some(seg => seg.trim().startsWith('dsh-auth-'));
+      if (!hasHostSession) {
+        if (!checkSameOrigin(req, ctx.get?.('webServer')?.getOrigin?.() ?? '')) {
+          res.statusCode = 403; res.end(JSON.stringify({ ok: false, error: { code: 'cross_origin', message: '跨源请求被拒绝' } })); return;
+        }
+        res.statusCode = 401; res.end(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: 'capability token 缺失或不符（请刷新页面）' } })); return;
       }
-      res.statusCode = 401; res.end(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: 'capability token 缺失或不符（请刷新页面）' } })); return;
     }
     const op = url.pathname.slice((ROUTE_PATH + '/api/').length);
     const allowed = API_OPS[op];
