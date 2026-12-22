@@ -276,3 +276,109 @@ mount-test：35 通过 / 0 失败
 - 面板路径经真实 glue handler harness 实证（token/同源/过滤/marker 全链路），但宿主内浏览器点击闭环仍未做（延续一期 browser-auth 限制）；m10test 通过为修复方声明。
 - L2 DST 维持代码推导 + 文档标注收口（本机 OS 无 DST）；R-3 竞态未复现，定级反映不确定性。
 - 探针脚本（m10-r3-review.mjs）与临时 HOME 已清理；未触碰 plugin 源码与 m10test/desktop 等 profile。
+
+---
+
+# v0.4.0 安全复审（R8-sec · 2026-12-22）
+
+- 性质：只验证，未修改任何代码；原评审与 R3 复审章节保留不动。
+- 复审对象：v0.4.0 安全修复 **commit `5e7976b`（源）+ `4c08115`（产物）**，针对外部安全评审指出的 0.3.7 缺陷（cookie 前缀即身份 / cookie 按主机共享跨端口 / 忽略 Origin → CSRF/本地越权）。
+- **锚定与边界**：HEAD=`4c08115`（0.4.0）；实装 `C:\Users\admin\.dsh\profiles\m10-web\node_modules\dsh-ai-connector`（package version 0.4.0）的 `dist/glue/web.js`/`client.js` 与 HEAD 产物 **sha256 逐字节一致**（`a9c138…`/`16f605…`），运行实例（PID 15336，2026-12-22 21:17 启动）即 0.4.0。**工作区另有未提交 0.4.1-dev 改动**（R9-a 订阅单路径 / R9-b 重载时间窗 / preset.md 单一来源生成），不在本次 0.4.0 复审范围内，仅在「新引入排查」中作为对照提及。
+- 方法：读码（glue-src/dist web.js + 宿主 `packages/host/webserver/src/index.ts`、`injections.ts` + `vendor/cordis` 4.0.5 事件/inject/fiber 语义）+ **真实 cordis 4.0.5 root ctx + 真实 http server** 包裹 HEAD 0.4.0 glue handler 的独立探针（14 断言）+ **live m10-web 0.4.0 HTTP 探针**（7 案）+ 0.4.0 重载守卫 vm 实证 + 补充三关复跑。
+
+## 复审总体结论：**评审向量全部关闭，可合入（附 1 项低危新发现 + 观察项）**
+
+0.3.7 的三条攻击向量（cookie 前缀即身份、跨端口 cookie 共享 + SameSite 同站携带、忽略 Origin）经读码 + live 实例 + 真实 cordis/http 探针三重实证**全部关闭**；0.3.6 的 index-inject 缺口经 webServer 上下文订阅修复，token 可靠下发。新发现 **1 项低危**（0.4.0 inject 回调微任务延迟与同步 fallback 检查并存导致 index-inject **双注册**，token 每次渲染 push 两行——功能无害、dispose 无永久泄漏；工作区未提交的 0.4.1 R9-a 已修），不阻塞 0.4.0 合入。
+
+## 一、评审向量逐条关闭确认（要求 5）
+
+| 向量 | 0.3.7 缺陷 | 0.4.0 修复 | 实证 | 状态 |
+|---|---|---|---|---|
+| V-1 cookie 前缀即身份 | `dsh-auth-*` 存在即放行，不校验值 | cookie 凭证分支整体移除，token 唯一凭证 | live「仅 cookie 同源」401；harness V4/V7 | ✅ 关闭 |
+| V-2 跨端口 cookie 共享 + SameSite 同站携带 | 本机他端口种 `dsh-auth-x=1` → 浏览器自动携带 → POST 放行 | 无 token 即拒，cookie 不参与判定 | live「仅 cookie 跨源(本机他端口)」403；harness V5 | ✅ 关闭 |
+| V-3 忽略 Origin | cookie 分支不看 Origin | 无/错 token 跨源 403（同源 401） | live「无 token 跨源」「错 token 跨源」403；harness V6/V8 | ✅ 关闭 |
+| 0.3.6 index-inject 缺口 | 插件 ctx 直订阅 token 注入不可靠 | `ctx.inject(['webServer'], webCtx => webCtx.on(…, {global:true}))` | harness INJ/GLOBAL（token 32 字符下发、监听 global=true） | ✅ 关闭 |
+
+## 二、要求 1：cookie 分支移除彻底性 + 判定顺序
+
+- **grep 残留**：`glue-src/web.js` 与 `dist/glue/web.js` 中 `dsh-auth` 仅出现在**注释**（:121 历史说明、:139-141 修复理由），**无判定代码**；`hasHostSession`、`startsWith('dsh-auth-')` 零匹配。src/dist 内容一致（diff 空）。
+- **判定顺序**（web.js:144-149）：`if (!checkToken(req, token)) { if (!checkSameOrigin(...)) → 403 cross_origin; else → 401 unauthorized }`。即「有效 token → 放行（Origin 不限，含 `dsh-app://` 与无 Origin）→ 200；无/错 token 同源 → 401；无/错 token 跨源 → 403」，与要求完全一致。`checkToken` 用 `timingSafeEqual` 定长比较（:97-102）。
+- mount-test R8-sec 源断言固化（`token 判定先行` / `cookie 分支已撤销不残留` / `webServer 上下文订阅 + {global:true}`），补充复跑全 ✓。
+
+## 三、要求 2：{global:true} 修复正确性（含宿主语义如实核验）
+
+- **订阅位**：web.js:187-190 `ctx.inject?.(['webServer'], (webCtx) => { … disposeInject = webCtx.on('webserver/index-inject', …, { global: true }); })`，与范式 `packages/api/remote-access/src/index.ts:138`、`packages/client/connection/src/index.ts:141` 的 `ctx.inject(['webServer'], webCtx => webCtx.on(…))` 同构。
+- **宿主 fresh 收集**：`packages/host/webserver/src/index.ts:571-575` `collectIndexInjections()` 每次 `this.ctx.emit('webserver/index-inject', table)` 新建 table，`renderIndex` 每次渲染都调用 → 订阅者 push 当次 live token，不依赖 HTML 缓存。✓ 桌面/缓存场景 token 全局可靠。
+- **cordis global 语义**（`vendor/cordis` 4.0.5，运行时经 `apps/cli/node_modules/@deepseek-ai/cordis → vendor/cordis` 符号链接确认）：`EventOptions.global`＝「Receive the event regardless of context filter checks」（events.ts:116）；dispatch 过滤 `.filter(hook => hook.global || !filter || filter.call(thisArg, hook.ctx))`（events.ts:173，编译产物 lib/index.js 同文）。语义＝跨 scope 绕过过滤，**与注释声明一致**。
+- **如实指出的 nuance**：宿主 `collectIndexInjections` 的 emit **不带 thisArg**（首参为事件名字符串）→ dispatch 的 `filter=undefined` → 该路径**所有监听均收事件，与 global 无关**。故在此 emit 路径上 `{global:true}` 是**冗余但无害**的防御项；范式 remote-access/connection 均**不带 global** 亦正常工作。真正起作用的是「在 webServer 上下文内订阅」保证注册时机。注释「事件按 scope/bundle 隔离，插件 ctx 直订阅可能收不到宿主侧 emit」的隔离理由**在 cordis 4.0.5 此路径上不精确**——探针实证插件 ctx 直订阅（fallback）同样收到了 emit（见 DUP 第二行）。此为文档/理由层观察项，非功能缺陷；修复本身正确有效。
+
+## 四、要求 3：探针矩阵独立复跑
+
+**live m10-web 0.4.0（真实运行实例，产物哈希与 HEAD 一致；只读 op `dashboard_stats`）：**
+```
+同源+仅cookie(dsh-auth-x=1)        → 401 unauthorized
+跨源+仅cookie(本机他端口 :9999)     → 403 cross_origin
+跨源无token(evil.example)          → 403 cross_origin
+同源无token无cookie                → 401 unauthorized
+错token+cookie同源                 → 401 unauthorized
+错token跨源                        → 403 cross_origin
+localhost别名同源+cookie           → 401 unauthorized
+```
+**真实 cordis 4.0.5 + 真实 http（HEAD 0.4.0 handler，token 经 index-inject 实取）：**
+```
+PASS [V1] 有效token + Origin dsh-app://renderer + sec-fetch-site cross-site → 200 ok=true（桌面正路径）
+PASS [V2] 有效token 无Origin无sec-fetch-site → 200
+PASS [V3] 有效token + 跨源 evil.example → 200（token 优先于 Origin）
+PASS [V4] 仅cookie无token同源 → 401 unauthorized
+PASS [V5] 仅cookie跨源(本机他端口) → 403 cross_origin
+PASS [V6] 无token无cookie跨源 → 403
+PASS [V7] 错token+cookie同源 → 401
+PASS [V8] 错token跨源 → 403
+PASS [MARKER] 面板写 op marker source/actor=panel/admin
+PASS [WL] 白名单过滤仍生效（api_list keyword 在/evil_key 不在）
+```
+要求 3 四案（有效 token+dsh-app://renderer→200 / 仅 cookie 同源→401 / 仅 cookie 跨源→403 / 无 token 跨源→403）全部命中。
+
+## 五、要求 4：新引入排查
+
+### F-1（低）index-inject 双注册——inject 微任务延迟 vs 同步 fallback 检查（0.4.0）
+
+- 位置：`glue-src/web.js:185-194`（0.4.0）。`disposeInject=null; try{ ctx.inject(['webServer'], cb) }catch{}; if(!disposeInject && ctx.on) { disposeInject = ctx.on(…) }`。
+- 根因：cordis `ctx.inject` → `plugin` → Fiber `_reload()` 顶部 `await Promise.resolve()`（fiber.ts:646+）→ **回调微任务延迟**执行；而 `if(!disposeInject)` 是**同步**检查，此刻 inject 回调尚未跑、`disposeInject` 仍 null → **fallback `ctx.on` 必然先注册**；微任务后 inject 回调再注册 `webCtx.on` 并**覆盖** `disposeInject` → fallback 的显式 disposer 丢失。
+- 实证（真实 cordis）：`PASS [DUP] 监听数 同步后=1 → 微任务后=2 → 稳定=2；emit 一次 token 行数=2（值一致=true）`。
+- 影响评估：**功能无害**——两行 token 值相同，宿主 `injections.ts:49-56` 对 global 行逐行渲染 `<script>globalThis[name]=value</script>`（**无去重、无重复报错**），幂等赋值；不会重演 R5 的 assertNever 炸渲染。
+- 泄漏评估：**无永久泄漏**——`PASS [DISPOSE] dispose 后路由注销=true 监听数 2→0`；丢失显式 disposer 的 fallback 监听由 cordis「监听随 owning fiber 自动卸载」兜底清理（events.ts register/fiber 卸载）。webServer 重启时 inject fiber 重载旧监听自动清理、fallback 常驻，稳态恒 2 监听，**有界不增长**。
+- 最小修复方向：fallback 仅在 `ctx.inject` 不存在时注册，或延迟到 microtask 后再判定，或同时持有两个 disposer。**工作区未提交的 0.4.1 R9-a 已采「单路径」修复**（移除 fallback，注释明言「旧实现 inject 回调 + 插件 ctx.on 兜底并存时同一 token push 两次、兜底 disposer 被覆盖」）——与本独立发现一致，但属 0.4.1 范围、尚未提交。
+
+### 401 自动重载防循环（0.4.0）—— ✅ 可靠
+
+- 位置：`client-src/00-head.js`（0.4.0）：401 时经 sessionStorage 永久标记 `m10-401-reloaded` 守卫，置标记后 `location.reload()`，每会话仅一次。
+- vm 实证：`PASS [RELOAD] 首次401重载=1 二次401累计=1（防循环）403后=1 502后=1 sessionStorage禁用时重载=0 标记=1`。标记先于重载置位、同源 sessionStorage 跨重载存活 → 二次 401 不再重载；sessionStorage 不可用（抛错）→ catch 返回 false 不重载（受限环境安全）；仅 401 触发（403/502 不重载）。**防循环可靠**。
+- 观察项（0.4.0）：永久标记下，首次重载后若 token 仍失效，后续 401 不再重载但文案仍称「已自动刷新，请重试」——文案与行为矛盾。工作区未提交 0.4.1 R9-b 改为 60s 时间窗 + 诚实文案（「即将自动刷新」/「已自动刷新过，请手动强刷」）已处理，属 0.4.1 范围。
+
+## 六、遗留与观察项清单
+
+| # | 级别 | 项 | 位置 | 说明 |
+|---|---|---|---|---|
+| S-1 | 低 | index-inject 双注册 | glue-src/web.js:185-194（0.4.0） | 功能无害、无永久泄漏（F-1）；工作区 0.4.1 R9-a 已修（未提交） |
+| S-2 | 观察 | global 理由不精确 | web.js:179-184 注释 | cordis 4.0.5 此 emit 无 thisArg 过滤，global 冗余但无害；隔离 rationale 与版本语义不符（§三 nuance） |
+| S-3 | 观察 | 0.4.0 重载文案矛盾 | client-src/00-head.js（0.4.0） | 永久标记后文案仍称已刷新；工作区 0.4.1 R9-b 已修（未提交） |
+| S-4 | 观察 | 多 webServer 理论面 | global:true 监听 | 若宿主存在多 webServer 实例，global 监听会向各自 index 注入本插件 token；单 profile 单 webServer 下不构成实际向量 |
+
+## 七、补充三关复跑（工作区，含未提交 0.4.1-dev，非 0.4.0 锚定）
+
+```
+[build] preset.md generated from dist/preset.js (single source) / [build] done
+node --check client.js && node --check dist/server.mjs → --check OK
+smoke：139 通过 / 0 失败
+mount-test：65 通过 / 0 失败（含 R8-sec 三断言全 ✓）
+upgrade-test：13 通过 / 0 失败
+```
+注：此组数字反映**工作区 0.4.1-dev**（mount 35→65、smoke 135→139 系 0.4.1 新增断言），仅作仓库整体健康补充佐证；0.4.0 的权威证据为 §四真实 cordis/http 探针（HEAD 产物）与 live m10-web 探针。build 后 git status 仍为既有 8 个 0.4.1-dev 改动文件，无新增产物漂移。
+
+## 八、限制与不确定性
+
+- live m10-web 的「有效 token→200」正路径需宿主 launch token（进程内存态、GET / 需宿主会话鉴权，不可得且不应提取凭据密钥）→ 以**真实 cordis + 真实 http 包裹 HEAD 0.4.0 产物**的 harness 补全正路径（V1/V2/V3），产物哈希与实装一致，证据等价。
+- 宿主内浏览器点击闭环延续一期 browser-auth 限制未做；{global:true} 的跨 scope 必要性以宿主源码 + cordis 语义读码判定（§三），非真机多 scope 复现。
+- 工作区处于 0.4.1-dev 活跃改动中（复审期间 glue-src/client-src 由 0.4.0 演进至 R9-a/R9-b）；本复审严格锚定 HEAD 0.4.0 commit 与哈希一致的实装产物，0.4.1 改动仅作对照。
+- 探针临时目录（`…/Temp/m10r8`）跑毕清理；live 探针仅只读 op、未触碰 m10-web profile 文件与 desktop/m10-headless。

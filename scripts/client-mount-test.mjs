@@ -375,6 +375,14 @@ vm.runInContext("APP.goto(\"overview\")", sandboxWindow);
   assert(glueWebSrc.includes("if (!checkToken(req, token)) {"), "R8-sec：token 判定先行");
   assert(!glueWebSrc.includes("hasHostSession") && !glueWebSrc.includes("startsWith('dsh-auth-')"), "R8-sec：cookie 凭证分支已撤销（不残留）");
   assert(glueWebSrc.includes("{ global: true }") && glueWebSrc.includes("ctx.inject?.(['webServer']"), "R8-sec：token 注入经 webServer 上下文订阅 + {global:true} 全局兜底");
+  // R9-a（0.4.1）：订阅单路径固化——webCtx 单注册（无插件 ctx 兜底并存 → 无重复 push / 无 disposer 覆盖）
+  assert(glueWebSrc.includes("disposeInject = webCtx.on("), "R9-a：disposeInject 单赋值走 webCtx.on");
+  assert(!glueWebSrc.includes("ctx.on('webserver/index-inject'"), "R9-a：插件 ctx 兜底直订阅已移除（无双路径并存）");
+  assert(glueWebSrc.includes("disposeInject = null;"), "R9-a：注册前显式置 null（disposer 无覆盖歧义）");
+  // R9-b（0.4.1）：401 自动重载时间戳窗口（client 侧源断言）
+  const headSrc = fs.readFileSync(path.join(pluginRoot, 'client-src', '00-head.js'), 'utf8');
+  assert(headSrc.includes("m10-401-reloaded-at") && headSrc.includes(">= 60000"), "R9-b：401 重载标记带时间戳窗口（60s）");
+  assert(headSrc.includes("已自动刷新过，请手动强刷页面"), "R9-b：窗口内二次 401 文案与行为一致（提示手动强刷）");
 await flush();
 OP_STUBS.dashboard_stats = DASH; // 还原
 // R5-e：组织下拉非空（数据正常时列出 orgs——与 P1 根因同源验证）

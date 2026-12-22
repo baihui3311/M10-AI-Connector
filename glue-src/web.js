@@ -182,16 +182,16 @@ export function setupWebPanel(ctx, callTool) {
       // 并加 Cordis { global: true } 全局监听选项兜底（跨 scope 收听）。
       // 事件每次 emit 都 fresh 收集、订阅者 push 当前 live token（宿主源码 collectIndexInjections 语义），
       // 因此每次渲染 index 都携带当次启动的最新 token，不依赖 HTML 缓存。
+      // R9-a（0.4.1）：订阅只走 webCtx 单路径（评审 P3a）——旧实现 inject 回调 + 插件 ctx.on 兜底并存时
+      // 同一 token push 两次、兜底 disposer 被覆盖。inject 服务不可用时 disposeInject 保持 null，
+      // 面板面随路由缺席（与既有降级语义一致）。
       disposeInject = null;
       try {
         ctx.inject?.(['webServer'], (webCtx) => {
           if (typeof webCtx?.on !== 'function') return;
           disposeInject = webCtx.on('webserver/index-inject', (table) => { table.push(tokenInjection(token)); }, { global: true });
         });
-      } catch { /* inject 服务不可用时回落插件 ctx 订阅 */ }
-      if (!disposeInject && typeof ctx.on === 'function') {
-        try { disposeInject = ctx.on('webserver/index-inject', (table) => { table.push(tokenInjection(token)); }, { global: true }); } catch { /* ignore */ }
-      }
+      } catch { /* inject 服务不可用时面板面静默缺席 */ }
       return true;
     } catch { return false; }
   }

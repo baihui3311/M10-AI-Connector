@@ -82,6 +82,10 @@ dsh --profile <p>      # 启动宿主，侧栏出现 AI Connector（order 56）
 - `docs/test-report*.md`——冒烟/面板测试报告
 - `plugin/README.md`——插件包构建/安装/能力清单与遗留说明
 
+## 开发约定（发布顺序）
+
+- 版本发布顺序：**先 build、提交构建产物（client.js / dist），再打版本 tag**——tag 必须指向含最新产物的提交（v0.4.0 曾因 tag 先于产物提交指向旧树，已修正）。
+
 ## 升级与数据安全
 
 - **数据目录**：`%LOCALAPPDATA%dsh-ai-connector`（meta.db 配置与审计 / data.db 业务数据 / exports 导出）；可用环境变量 `AI_CONNECTOR_HOME` 整体迁移；卸载插件**不删除**数据目录。
