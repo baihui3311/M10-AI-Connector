@@ -1,4 +1,4 @@
-/* Web 面板同源路由：同源校验 + capability token + 加固版双凭证（0.5.0 精确名 dsh-auth cookie）+ op 白名单（37 工具 + 2 个内部 op），经 executeHostToolCall 形态自适应转发 ctx.tools.execute */
+/* Web 面板同源路由：同源校验 + capability token + 加固版双凭证（0.5.1 双通道 cookie）+ op 白名单（37 工具 + 2 个内部 op），经 executeHostToolCall 形态自适应转发 ctx.tools.execute */
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { GLUE_CALL_PREFIX, extractToolJson, executeHostToolCall } from './result.js';
 
@@ -156,6 +156,25 @@ export function cookieOriginTrusted(req, webOrigin) {
   return true;
 }
 
+/* ══ 0.5.1 双通道 cookie 凭证（真实桌面实证后的修复）══
+ * 本机桌面版（0.3.0-rc.4）地面真相：桌面壳转发链（forwardWebRequest）附加的是固定名
+ * dsh-desktop-session=<secret> cookie（壳与宿主经 IPC 私下交付的会话凭据），并非 dsh-auth-<hash>；
+ * 且桌面态页面注入走 IPC boot 通道（index-inject 的 token 行不到页面）——capability token 在桌面面板
+ * 恒缺失，0.5.0 的精确名 dsh-auth 路径在桌面链路上永远匹配不上 → 全接口 403。
+ * 通道 b：把请求 cookie 交给宿主 ConnectionAuthentication.authenticate 亲验（宿主裁值，认证通过返回
+ * { peer }）——凭据值的真伪由宿主裁定，伪造 cookie 种植即便过了名字关也过不了值验证。 */
+
+/** 通道 b（0.5.1）：桌面壳会话凭据——存在 dsh-desktop-session cookie 时交宿主 ConnectionAuthentication 验证。 */
+export async function desktopSessionAdmitted(ctx, req) {
+  if (exactCookieValue(req, 'dsh-desktop-session') === null) return false;
+  try {
+    const authSvc = ctx.get?.('connection.authentication');
+    if (!authSvc || typeof authSvc.authenticate !== 'function') return false;
+    const admission = await authSvc.authenticate({ headers: { cookie: String(req.headers.cookie ?? '') } });
+    return Boolean(admission); // 认证通过 → { peer }（truthy）；拒绝 → falsy
+  } catch { return false; } // 服务缺席（monorepo 宿主）/调用异常：保守拒绝
+}
+
 export function checkToken(req, token) {
   const got = req.headers[TOKEN_HEADER];
   if (typeof got !== 'string' || !token) return false;
@@ -198,18 +217,23 @@ export function setupWebPanel(ctx, callTool) {
     const url = new URL(req.url ?? '/', 'http://local');
     if (!url.pathname.startsWith(ROUTE_PATH + '/api/')) return next?.();
     res.setHeader('content-type', 'application/json; charset=utf-8');
-    // R8-sec（0.4.0）→ 0.5.0 加固版双凭证（安全评审 Option A）：
+    // R8-sec（0.4.0）→ 0.5.1 双通道 cookie 凭证（安全评审 Option A + 真实桌面实证）：
     // ① 有效 capability token → 放行（Origin 不限：桌面 dsh-app://、浏览器同源、缓存场景全覆盖）；
-    // ② 无 token：携带宿主**精确名** dsh-auth cookie（sha256(webServer authority) 派生，browser-auth.ts 同款）
-    //    且 Origin ∈ 信任集合（dsh-app:// 白名单 / glue 同源 / 无 Origin 桌面转发路径）→ 放行；
+    // ② 无 token：cookie 凭证通道（Origin ∈ 信任集合为前提）——
+    //    通道 a：宿主精确名 dsh-auth-<sha256(authority)>（browser-auth.ts 同款派生，HTTP 形态宿主）；
+    //    通道 b：桌面壳 dsh-desktop-session 会话凭据（桌面壳转发链附加的固定名 cookie）交宿主
+    //            ConnectionAuthentication.authenticate 亲验（值由宿主裁定，伪造值过不了验证）。
     // ③ 同源无有效凭证 → 401；
-    // ④ 其余（跨源无凭证、cookie 名不符、任意跨源 Origin 持精确名 cookie）→ 403。
+    // ④ 其余（跨源无凭证、cookie 名不符/值不过验证、任意跨源 Origin）→ 403。
     // 与 0.3.7 被否决形态的区别：精确名全等（非 dsh-auth-* 宽松前缀）+ cookie 路径仍查 Origin 信任集合
     // ——本机其他端口页面种的任意名/伪造名 cookie 因 Origin 非白名单被拒，CSRF 向量保持关闭。
-    // token 经宿主 index 注入下发（attachInject：webServer 上下文订阅 + {global:true} 跨 scope 兜底，见下）。
+    // token 经宿主 index 注入下发（attachInject：webServer 上下文订阅 + {global:true} 跨 scope 兜底，见下）；
+    // 桌面态页面注入走 IPC boot 通道（token 行不到页面），cookie 通道 b 为桌面面板的主凭证路径。
     if (!checkToken(req, token)) {
       const webOrigin = ctx.get?.('webServer')?.getOrigin?.() ?? '';
-      const cookieOk = exactCookieValue(req, deriveHostCookieName(webOrigin)) !== null && cookieOriginTrusted(req, webOrigin);
+      const trusted = cookieOriginTrusted(req, webOrigin);
+      let cookieOk = trusted && exactCookieValue(req, deriveHostCookieName(webOrigin)) !== null; // 通道 a
+      if (!cookieOk && trusted) cookieOk = await desktopSessionAdmitted(ctx, req); // 通道 b（桌面形态宿主）
       if (!cookieOk) {
         if (!checkSameOrigin(req, webOrigin)) {
           res.statusCode = 403; res.end(JSON.stringify({ ok: false, error: { code: 'cross_origin', message: '跨源请求被拒绝' } })); return;
@@ -257,11 +281,13 @@ export function setupWebPanel(ctx, callTool) {
       // 面板面随路由缺席（与既有降级语义一致）。
       disposeInject = null;
       try {
+        // {global:true} 同时加在 inject 调用上（0.5.1 桌面实证：打包宿主的 scope 结构下，
+        // 不带该选项时 ['webServer'] 注入回调不触发——订阅必须全局化才能在桌面宿主建立）。
         ctx.inject?.(['webServer'], (webCtx) => {
           if (disposed) return; // R10（0.4.2）：dispose 后异步回调才触发时不注册监听、不泄漏
           if (typeof webCtx?.on !== 'function') return;
           disposeInject = webCtx.on('webserver/index-inject', (table) => { table.push(tokenInjection(token)); }, { global: true });
-        });
+        }, { global: true });
       } catch { /* inject 服务不可用时面板面静默缺席 */ }
       return true;
     } catch { return false; }

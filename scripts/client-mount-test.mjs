@@ -603,13 +603,28 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
   assert(webMod.cookieOriginTrusted(mkReq({ "sec-fetch-site": "cross-site" }), webOrigin14) === false, "R14-C：跨源 site 且无 Origin → 不信任");
   // R14-D：handle 判定顺序源级固化（token 先行 → 精确名 cookie + 信任 Origin → 同源 401 → 跨源 403）
   const glueWebSrcR14 = fs.readFileSync(path.join(pluginRoot, "glue-src", "web.js"), "utf8");
-  assert(glueWebSrcR14.includes("const cookieOk = exactCookieValue(req, deriveHostCookieName(webOrigin)) !== null && cookieOriginTrusted(req, webOrigin);"),
-    "R14-D：cookie 凭证 = 精确名匹配 + Origin 信任集合（两条件与）");
+  assert(glueWebSrcR14.includes("let cookieOk = trusted && exactCookieValue(req, deriveHostCookieName(webOrigin)) !== null; // 通道 a"),
+    "R14-D：通道 a cookie 凭证 = 精确名匹配 + Origin 信任集合（trusted 前置短路）");
   const tokPos14 = glueWebSrcR14.indexOf("if (!checkToken(req, token)) {");
-  const cookiePos14 = glueWebSrcR14.indexOf("const cookieOk = exactCookieValue");
-  assert(tokPos14 >= 0 && cookiePos14 > tokPos14, "R14-D：判定顺序 token 先行、cookie 为第二凭证");
+  const trustedPos14 = glueWebSrcR14.indexOf("const trusted = cookieOriginTrusted");
+  assert(tokPos14 >= 0 && trustedPos14 > tokPos14, "R14-D：判定顺序 token 先行、cookie 为第二凭证");
   assert(glueWebSrcR14.includes("code: 'unauthorized', message: '凭证缺失或不符（请刷新页面）'"), "R14-D：同源无有效凭证 → 401（文案双凭证化）");
   assert(!glueWebSrcR14.includes("startsWith('dsh-auth-')") && !glueWebSrcR14.includes("hasHostSession"), "R14-D：宽松 dsh-auth-* 前缀匹配不回归（R8-sec 防线保持）");
+  // R14-E（0.5.1）：通道 b——桌面壳 dsh-desktop-session 凭据交宿主 ConnectionAuthentication 亲验（真实桌面实证修复）
+  const mkCtx = (authenticate) => ({ get: (name) => (name === 'connection.authentication' && authenticate ? { authenticate } : undefined) });
+  const cookieReq = mkReq({ cookie: 'dsh-desktop-session=dsk.abc.secret' });
+  assert(await webMod.desktopSessionAdmitted(mkCtx(async () => ({ peer: {} })), cookieReq) === true,
+    "R14-E：桌面会话凭据 + 宿主 authenticate 通过（{peer} truthy）→ 放行");
+  assert(await webMod.desktopSessionAdmitted(mkCtx(async () => false), cookieReq) === false,
+    "R14-E：宿主 authenticate 拒绝（falsy）→ 不放行");
+  assert(await webMod.desktopSessionAdmitted(mkCtx(async () => { throw new Error('boom'); }), cookieReq) === false,
+    "R14-E：authenticate 异常 → 保守拒绝");
+  assert(await webMod.desktopSessionAdmitted(mkCtx(async () => ({ peer: {} })), mkReq({ cookie: 'other=x' })) === false,
+    "R14-E：无 dsh-desktop-session cookie → 不调宿主直接拒绝");
+  assert(await webMod.desktopSessionAdmitted({ get: () => { throw new Error('without inject'); } }, cookieReq) === false,
+    "R14-E：宿主服务缺席（monorepo 形态）→ 保守拒绝");
+  assert(glueWebSrcR14.includes("desktopSessionAdmitted(ctx, req)") && glueWebSrcR14.includes("dsh-desktop-session"),
+    "R14-E：handle 判定接入通道 b（dsh-desktop-session + 宿主亲验）");
 await flush();
 OP_STUBS.dashboard_stats = DASH; // 还原
 // R5-e：组织下拉非空（数据正常时列出 orgs——与 P1 根因同源验证）

@@ -2,6 +2,18 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.5.1 - 2026-12-23（真实桌面实证修复：桌面壳会话凭据通道）
+
+### Fixed（本机桌面版实证彻查 0.5.0 后仍 403：地面真相与源码推演的差距）
+- **实证方法**：不再依赖源码推演 + curl 模拟——诊断版插件装入本机 desktop profile（0.3.0-rc.4 打包宿主）→ 启动真实桌面应用 → CDP 从面板同栈 webview 发起请求 + 临时请求形态日志（只记存在性与形态）逐轮取证。
+- **地面真相**（三处与推演不同）：① 桌面壳转发链（forwardWebRequest）附加的是**固定名 `dsh-desktop-session=<secret>`** 会话凭据（壳经 IPC 私下交付宿主），并非 `dsh-auth-<hash>`——0.5.0 通道 a（精确名派生）在桌面链路永远匹配不上；② 桌面态页面注入走 **IPC boot 通道**，`webserver/index-inject` 的 capability token 行到不了页面（面板恒无 token）——`ctx.inject(['webServer'])` 订阅须带 `{global:true}` 才能在打包宿主建立（0.5.0 已带，订阅在位但桌面收集路径不 emit 该事件）；③ 桌面请求形态为「无 Origin + 无 sec-fetch-site + dsh-desktop-session cookie + 无 token」→ 0.5.0 判定 403。
+- **修复（glue-src/web.js）**：cookie 凭证扩展为**双通道**——通道 a（0.5.0 精确名 `dsh-auth-<sha256(authority)>`，HTTP 形态宿主）不变；新增**通道 b** `desktopSessionAdmitted(ctx, req)`：请求携带 `dsh-desktop-session` cookie 且 Origin ∈ 信任集合时，交宿主 `ctx.get('connection.authentication').authenticate({ headers })` **亲验凭据值**（实证：认证通过返回 `{ peer }`）——值的真伪由宿主裁定，伪造 cookie 种植即便过了名字关也过不了值验证（比不验签更强）。服务缺席（monorepo 宿主）/异常一律保守拒绝。
+- **临时诊断埋点已全部移除**（REQ/AUTHPROBE/INJ-SUB 日志不进发布版）。
+
+### Tests（R14-E 通道 b 防回归 6 断言，mount-test 总 111→117）
+- 行为级：宿主 authenticate 通过（{peer}）→ 放行；拒绝（falsy）→ 不放行；异常 → 保守拒绝；无 cookie → 不调宿主；宿主服务缺席 → 保守拒绝。
+- 源级：handle 判定接入通道 b（`desktopSessionAdmitted(ctx, req)` + `dsh-desktop-session`）。
+
 ## v0.5.0 - 2026-12-23（加固版双凭证，安全评审 Option A）
 
 ### Fixed（Mac 桌面版实测：token 缺失时数据接口 403「跨源请求被拒绝」）
