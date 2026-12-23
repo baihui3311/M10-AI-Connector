@@ -22,6 +22,10 @@ Get-ChildItem "$env:USERPROFILE\.dsh\profiles" -Directory | ForEach-Object { $pj
 
 输出判读：`node:sqlite MISSING` → 升级 Node；无 server.mjs 进程 → 杀毒拦截或 server 启动崩（手动 `node <profile>\node_modules\dsh-ai-connector\dist\server.mjs` 看 stderr 堆栈）；版本 ≠ 预期 → remove + 重新 add。
 
+## 已知 stderr 噪音（不抑制）
+
+- **ExperimentalWarning**：Node 22.x 正常启动时 `require("node:sqlite")`（薄入口实测探测）会在 stderr 输出 `ExperimentalWarning: SQLite is an experimental technique`——属 Node 对实验性模块的例行提示，不影响功能，**不做抑制**（升级到 Node 24+ 后消失）。另一台电脑若见此行属预期。
+
 ## 桌面态双凭证说明（0.3.7+）
 
 glue 鉴权为二选一：**capability token**（每次宿主启动随机、经宿主 index 注入下发）或 **`dsh-auth-*` 宿主会话 cookie**（宿主 webServer 签发，HttpOnly + SameSite=Strict）。cookie 存在即证明请求来自经宿主鉴权流程加载的客户端——glue 不验签，信任级别等同 web 会话。安全边界：cookie 仅在同一宿主的已鉴权会话内有效，跨站请求因 SameSite=Strict 不携带，不引入新跨站风险。判定顺序：有效 token → 放行；无 token 但有 cookie → 放行；同源无两者 → 401；跨源无两者 → 403。

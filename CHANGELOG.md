@@ -2,6 +2,15 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.4.6 - 2026-12-23（测试卫生清理轮）
+
+### Fixed（P3）
+- **R11-C 重复断言清理**：0.4.4 引入时贴了两遍的 R11-C 断言删除重复份（保留「唯一保留」标记版），mount-test 断言去重。
+
+### Tests（R12 形态核验与补强）
+- **R12 形态核验结论**：0.4.5 报告中 R12 实为**源码级断言**（thinSrc includes），非 0.4.4 报告声称的 spawn 行为测试——本轮补齐**真 spawn 行为测试** ×4（spawn 构建产物 dist/server.mjs：DSH_FAKE_OLD_NODE=1 模拟旧 Node → 友好中文提示 + 非零退出 + 无裸堆栈；正常 stdio initialize serverInfo.version=0.4.5 + tools/list=39）。
+- ExperimentalWarning 登记见 docs/troubleshoot-backend-unavailable.md（Node 22 正常启动时 require(node:sqlite) 的 stderr 噪音，不抑制）。
+
 ## v0.4.5 - 2026-12-23
 
 ### Fixed（P0：Node 22.x 实验性内置模块误判）

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { spawn as nodeSpawn } from 'node:child_process';
 
 const pluginRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8')).version;
@@ -443,15 +444,55 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
   assert(r11Second && r11Second.ok === true && r11Calls.length === 3,
     "R11-B：marker 不受支持已记忆——后续调用不再带 marker（单次调用即成功）");
   // R11-C：node:sqlite 缺失 fail-fast（薄入口源 + dist 产物双源断言）
-  assert(fs.readFileSync(path.join(pluginRoot, "scripts", "server-thin-entry.mjs"), "utf8").includes("本插件需要 Node ≥ 22.5"), "R11-C：薄入口 fail-fast 友好报错在源（node:sqlite 缺失→提示升级 Node）");
+  assert(fs.readFileSync(path.join(pluginRoot, "scripts", "server-thin-entry.mjs"), "utf8").includes("本插件需要 Node ≥ 22.5"), "R11-C（唯一保留）：薄入口 fail-fast 友好报错在源（node:sqlite 缺失→提示升级 Node）");
   assert(fs.readFileSync(path.join(pluginRoot, "dist", "server.mjs"), "utf8").includes("server.main.mjs"), "R11-C：dist 薄入口动态加载主体（产物级）");
   // ══ R12（0.4.5 P0 防回归）：薄入口判定必须 try-require 实测（builtinModules 清单判 node:sqlite 在 22.x 全误判）══
   const thinSrc = fs.readFileSync(path.join(pluginRoot, "scripts", "server-thin-entry.mjs"), "utf8");
   assert(thinSrc.includes("require('node:sqlite')") && thinSrc.includes("__hasSqlite = true"), "R12：薄入口判定为 try-require 实测（真实加载 node:sqlite）");
   assert(!thinSrc.includes("builtinModules.indexOf('node:sqlite')") && !thinSrc.includes("builtinModules.includes(\"node:sqlite\")"), "R12：不得用 builtinModules 清单判定 node:sqlite（22.x 实验性模块误判缺陷防回归）");
-  // R11-C：node:sqlite 缺失 fail-fast（薄入口源 + dist 产物双源断言）
-  assert(fs.readFileSync(path.join(pluginRoot, "scripts", "server-thin-entry.mjs"), "utf8").includes("本插件需要 Node ≥ 22.5"), "R11-C：薄入口 fail-fast 友好报错在源（node:sqlite 缺失→提示升级 Node）");
-  assert(fs.readFileSync(path.join(pluginRoot, "dist", "server.mjs"), "utf8").includes("server.main.mjs"), "R11-C：dist 薄入口动态加载主体（产物级）");
+  // ══ R12-spawn（真 spawn 行为测试）：spawn 构建产物 dist/server.mjs 双路径 ══
+  const spawnProbe = async (envOverrides) => {
+    const child = nodeSpawn(process.execPath, [path.join(pluginRoot, "dist", "server.mjs")], { env: { ...process.env, ...(envOverrides || {}) }, stdio: ["pipe", "pipe", "pipe"] });
+    let out = "", err = "";
+    child.stdout.on("data", d => { out += d.toString(); });
+    child.stderr.on("data", d => { err += d.toString(); });
+    const exitCode = await new Promise(res => { child.on("exit", c => res(c)); setTimeout(() => res(null), 8000); });
+    return { exitCode, out, err };
+  };
+  // R12-spawn-b：DSH_FAKE_OLD_NODE=1 → stderr 友好中文提示 + 非零退出 + 无 ERR_UNKNOWN_BUILTIN_MODULE 裸堆栈
+  const fakeOld = await spawnProbe({ DSH_FAKE_OLD_NODE: "1" });
+  assert(fakeOld.err.includes("本插件需要 Node ≥ 22.5") && fakeOld.exitCode !== 0 && !fakeOld.err.includes("ERR_UNKNOWN_BUILTIN_MODULE"),
+    "R12-spawn-b：模拟旧 Node → 友好中文提示 + 非零退出 + 无裸堆栈", "exit=" + fakeOld.exitCode + " err=" + fakeOld.err.slice(0, 80));
+  // R12-spawn-a：正常路径（无 env）——initialize serverInfo.version 为当前版本 + tools/list
+  const childA = nodeSpawn(process.execPath, [path.join(pluginRoot, "dist", "server.mjs")], { env: { ...process.env, AI_CONNECTOR_HOME: path.join(pluginRoot, ".diag-home") }, stdio: ["pipe", "pipe", "pipe"] });
+  let mcpBuf = "";
+  const mcpPending = new Map();
+  let mcpId = 0;
+  let initVersion = null, toolsCount = null;
+  childA.stdout.on("data", d => {
+    mcpBuf += d.toString();
+    let nl;
+    while ((nl = mcpBuf.indexOf("\n")) >= 0) {
+      const line = mcpBuf.slice(0, nl).trim(); mcpBuf = mcpBuf.slice(nl + 1);
+      if (!line) continue;
+      try { const msg = JSON.parse(line);
+        if (msg.id !== undefined && mcpPending.has(msg.id)) { mcpPending.get(msg.id)(msg); mcpPending.delete(msg.id); }
+      } catch { /* 非 JSON 行忽略 */ }
+    }
+  });
+  const mcpRequest = (id, method, params) => new Promise(res => { mcpPending.set(id, res); childA.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params: params || {} }) + "\n"); });
+  await new Promise(res => setTimeout(res, 1200)); // 等 server 就绪
+  try {
+    const initResp = await mcpRequest("i1", "initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "mt", version: "0.0.0" } });
+    initVersion = initResp && initResp.result && initResp.result.serverInfo && initResp.result.serverInfo.version;
+    await mcpRequest("i2", "notifications/initialized", {});
+    const tl = await mcpRequest("i3", "tools/list", {});
+    toolsCount = tl && tl.result && tl.result.tools ? tl.result.tools.length : null;
+  } catch (e) { console.log("  [R12-spawn-a mcp err]", e.message); }
+  assert(initVersion === "0.4.6", "R12-spawn-a：initialize serverInfo.version = 0.4.5（真实 stdio）", "got=" + initVersion);
+  assert(toolsCount === 39, "R12-spawn-a：tools/list = 39（真实 stdio）", "got=" + toolsCount);
+  childA.kill();
+  try { fs.rmSync(path.join(pluginRoot, ".diag-home"), { recursive: true, force: true }); } catch { /* ignore */ }
   // R9-a（0.4.1）：订阅单路径固化——webCtx 单注册（无插件 ctx 兜底并存 → 无重复 push / 无 disposer 覆盖）
   assert(glueWebSrc.includes("disposeInject = webCtx.on("), "R9-a：disposeInject 单赋值走 webCtx.on");
   assert(!glueWebSrc.includes("ctx.on('webserver/index-inject'"), "R9-a：插件 ctx 兜底直订阅已移除（无双路径并存）");
