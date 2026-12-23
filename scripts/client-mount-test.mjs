@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn as nodeSpawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const pluginRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8')).version;
@@ -576,6 +577,39 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
   const distResultSrc = fs.readFileSync(path.join(pluginRoot, "dist", "glue", "result.js"), "utf8");
   assert(distResultSrc.includes("export function detectExecuteShape") && distResultSrc.includes("export async function executeHostToolCall"),
     "R13-E：形态自适应执行器在 dist 产物（result.js）");
+  // ══ R14（0.5.0）：加固版双凭证——宿主精确名 dsh-auth cookie + Origin 信任集合（安全评审 Option A）══
+  // R14-A：精确 cookie 名派生（browser-auth.ts cookieName 同款，独立 node:crypto 对拍）
+  const mkReq = (headers) => ({ headers });
+  const webOrigin14 = "http://127.0.0.1:3080";
+  const cookieName14 = webMod.deriveHostCookieName(webOrigin14);
+  const expectedName14 = "dsh-auth-" + createHash("sha256").update("127.0.0.1:3080").digest("base64url");
+  assert(cookieName14 === expectedName14 && cookieName14.startsWith("dsh-auth-"),
+    "R14-A：deriveHostCookieName = dsh-auth- + base64url(sha256(host:port))（browser-auth.ts 同款）", cookieName14 + " vs " + expectedName14);
+  assert(webMod.deriveHostCookieName("https://demo.example.com") === "dsh-auth-" + createHash("sha256").update("https://demo.example.com").digest("base64url"),
+    "R14-A：HTTPS origin 形态 authority = 整体 origin（requestAudience secure 语义）");
+  assert(webMod.deriveHostCookieName("not a url") === "", "R14-A：非法 origin → 空名（不抛）");
+  // R14-B：exactCookieValue 精确名全等提取（宽松 dsh-auth-* 前缀匹配不回来——R8-sec 向量关闭）
+  assert(webMod.exactCookieValue(mkReq({ cookie: cookieName14 + "=abc123" }), cookieName14) === "abc123", "R14-B：精确名 cookie 值提取");
+  assert(webMod.exactCookieValue(mkReq({ cookie: "dsh-auth-forged=x; other=y" }), cookieName14) === null, "R14-B：伪造名 cookie 不匹配（精确名全等）");
+  assert(webMod.exactCookieValue(mkReq({ cookie: cookieName14 + "=" }), cookieName14) === null, "R14-B：空值 cookie 视为不存在");
+  assert(webMod.exactCookieValue(mkReq({}), cookieName14) === null && webMod.exactCookieValue(mkReq({ cookie: "x=1" }), "") === null, "R14-B：无 cookie / 空名 → null");
+  // R14-C：cookie 路径 Origin 信任集合（dsh-app:// 白名单 / 同源 / 无 Origin 转发路径；任意跨源拒绝）
+  assert(webMod.cookieOriginTrusted(mkReq({ origin: "dsh-app://app" }), webOrigin14) === true, "R14-C：dsh-app:// 桌面形态白名单 → 信任");
+  assert(webMod.cookieOriginTrusted(mkReq({ origin: "dsh-app://anything" }), webOrigin14) === true, "R14-C：dsh-app:// 前缀白名单（形态级）→ 信任");
+  assert(webMod.cookieOriginTrusted(mkReq({}), webOrigin14) === true, "R14-C：无 Origin 无 site（桌面 forwardWebRequest 转发路径）→ 信任");
+  assert(webMod.cookieOriginTrusted(mkReq({ origin: "http://127.0.0.1:3080", "sec-fetch-site": "same-origin" }), webOrigin14) === true, "R14-C：同源 Origin → 信任");
+  assert(webMod.cookieOriginTrusted(mkReq({ origin: "http://localhost:3080", "sec-fetch-site": "same-origin" }), webOrigin14) === true, "R14-C：loopback 别名（localhost↔127.0.0.1）→ 信任");
+  assert(webMod.cookieOriginTrusted(mkReq({ origin: "http://evil.example.com", "sec-fetch-site": "cross-site" }), webOrigin14) === false, "R14-C：任意跨源 Origin → 不信任（0.3.7 CSRF 向量保持关闭）");
+  assert(webMod.cookieOriginTrusted(mkReq({ "sec-fetch-site": "cross-site" }), webOrigin14) === false, "R14-C：跨源 site 且无 Origin → 不信任");
+  // R14-D：handle 判定顺序源级固化（token 先行 → 精确名 cookie + 信任 Origin → 同源 401 → 跨源 403）
+  const glueWebSrcR14 = fs.readFileSync(path.join(pluginRoot, "glue-src", "web.js"), "utf8");
+  assert(glueWebSrcR14.includes("const cookieOk = exactCookieValue(req, deriveHostCookieName(webOrigin)) !== null && cookieOriginTrusted(req, webOrigin);"),
+    "R14-D：cookie 凭证 = 精确名匹配 + Origin 信任集合（两条件与）");
+  const tokPos14 = glueWebSrcR14.indexOf("if (!checkToken(req, token)) {");
+  const cookiePos14 = glueWebSrcR14.indexOf("const cookieOk = exactCookieValue");
+  assert(tokPos14 >= 0 && cookiePos14 > tokPos14, "R14-D：判定顺序 token 先行、cookie 为第二凭证");
+  assert(glueWebSrcR14.includes("code: 'unauthorized', message: '凭证缺失或不符（请刷新页面）'"), "R14-D：同源无有效凭证 → 401（文案双凭证化）");
+  assert(!glueWebSrcR14.includes("startsWith('dsh-auth-')") && !glueWebSrcR14.includes("hasHostSession"), "R14-D：宽松 dsh-auth-* 前缀匹配不回归（R8-sec 防线保持）");
 await flush();
 OP_STUBS.dashboard_stats = DASH; // 还原
 // R5-e：组织下拉非空（数据正常时列出 orgs——与 P1 根因同源验证）

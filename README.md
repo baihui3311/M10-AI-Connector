@@ -97,6 +97,6 @@ dsh --profile <p>      # 启动宿主，侧栏出现 AI Connector（order 56）
 
 ## 安全要点
 
-- **面板鉴权（0.4.0 安全版）**：capability token 为**唯一凭证**（每次宿主启动随机轮换、经宿主 index 注入下发；index-inject 监听在 webServer 上下文订阅并带 Cordis `{ global: true }` 全局兜底，渲染不依赖 HTML 缓存）。0.3.7 曾引入的 `dsh-auth-*` cookie 凭证已**撤销**——cookie 按主机共享不看端口且被自动携带，「存在 cookie 即身份」会开启 CSRF/本地越权向量（本机其他端口页面可种 cookie 后直调面板 API）。收到 401 时面板自动绕缓存重载一次（sessionStorage 一次性标记防循环）。
+- **面板鉴权（0.5.0 加固版双凭证，安全评审 Option A）**：① **capability token** 为第一凭证（每次宿主启动随机轮换、经宿主 index 注入下发；index-inject 监听在 webServer 上下文订阅并带 Cordis `{ global: true }` 全局兜底，渲染不依赖 HTML 缓存）——有效 token 不限 Origin 放行。② 无 token 时认可**宿主精确名** `dsh-auth-<base64url(sha256(authority))>` cookie 为第二凭证（与宿主 `browser-auth.ts` 的 `cookieName` 同款派生），且要求 Origin ∈ 信任集合（`dsh-app://` 桌面形态白名单 / glue 同源 / 无 Origin 的桌面壳转发路径）。修复 Mac 桌面版实测问题：桌面 webview 缓存旧 index 致 token 缺失时，桌面壳 `forwardWebRequest` 删除 Origin 后携带宿主 cookie 转发——旧版无 token 无 Origin 一律 403，现走 cookie 凭证路径恢复。**与 0.3.7 被否决形态的区别**：精确名全等匹配（非 `dsh-auth-*` 宽松前缀）+ cookie 路径仍查 Origin 信任集合——本机其他端口页面种的任意名/伪造名 cookie 因 Origin 非白名单被 403 拒绝，CSRF 向量保持关闭。**残余风险（如实声明）**：cookie 值不验签（存在性即凭证），无 Origin 的本机进程（curl 类）持精确名 cookie 可调用面板 API——该风险与宿主 webServer 既有暴露面一致（本机进程本就可直调宿主 API）；判定顺序：token → cookie+信任 Origin → 同源 401 → 其余 403。收到 401 时面板自动绕缓存重载一次（sessionStorage 一次性标记防循环）。
 
 密钥只存本机 meta.db（出参脱敏、禁走环境变量）；面板同源路由 + capability token + op 白名单；审计来源标注为运营归因字段、非安全边界；SMTP 支持 STARTTLS/TLS，默认明文端口建议内网使用。完整声明见 `plugin/README.md`。

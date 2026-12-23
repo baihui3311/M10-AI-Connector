@@ -2,6 +2,23 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.5.0 - 2026-12-23（加固版双凭证，安全评审 Option A）
+
+### Fixed（Mac 桌面版实测：token 缺失时数据接口 403「跨源请求被拒绝」）
+- **根因**：桌面 webview 缓存旧 index → capability token 缺失；桌面壳 `forwardWebRequest`（apps/desktop/src/web-document.ts）转发 `dsh-app://app/*` 请求到宿主 webServer 时**删除 origin 与 sec-fetch-site** 后携带宿主 cookie——glue 收到「无 token + 无 Origin」请求，0.4.x 判定一律 403（宿主侧对账显示 cookie 明明在场）。
+- **修复（glue-src/web.js）**：
+  - `deriveHostCookieName(origin)`：宿主精确 cookie 名派生（`packages/client/connection/src/browser-auth.ts` 的 `cookieName` 同款）——`dsh-auth-` + base64url(sha256(authority))，authority 按 `requestAudience` 语义（HTTP = host:port，HTTPS = origin）；
+  - `exactCookieValue(req, name)`：精确名全等 cookie 提取（browser-auth.ts `cookieValue` 同款，空值视为不存在）；
+  - `cookieOriginTrusted(req, webOrigin)`：cookie 路径 Origin 信任集合——`dsh-app://` 桌面形态白名单 / glue 同源（含 loopback 别名）/ 无 Origin（桌面转发删除 Origin 的信任路径；浏览器跨源必带 Origin）；
+  - handle() 判定顺序：① 有效 capability token → 放行（Origin 不限）；② 无 token + 精确名 cookie + Origin ∈ 信任集合 → 放行；③ 同源无有效凭证 → 401；④ 其余（跨源无凭证、cookie 名不符、任意跨源 Origin 持精确名 cookie）→ 403。
+- **安全边界（与 0.3.7 被否决形态的区别）**：精确名全等匹配（非 `dsh-auth-*` 宽松前缀）+ cookie 路径仍查 Origin 信任集合——本机其他端口页面种的任意名/伪造名 cookie 因 Origin 非白名单被拒，CSRF 向量保持关闭。残余风险（cookie 值不验签，无 Origin 本机进程持精确名 cookie 可调用）与宿主 webServer 既有暴露面一致，已记入 README 安全要点。
+
+### Tests（R14 双凭证防回归，mount-test 新增 18 断言，总 93→111）
+- R14-A 精确名派生对拍（独立 node:crypto 计算 sha256 期望值；HTTP host:port 与 HTTPS origin 两形态；非法 origin 不抛）；
+- R14-B exactCookieValue（精确名提取 / 伪造名不匹配 / 空值不存在 / 无 cookie null）；
+- R14-C Origin 信任集合（dsh-app:// 白名单 ×2 / 无 Origin 转发路径 / 同源 / loopback 别名 / 任意跨源拒绝 / 跨源 site 无 Origin 拒绝）；
+- R14-D 源级固化（cookie 凭证两条件与、token 先行判定顺序、401 文案双凭证化、宽松 `dsh-auth-*` 前缀匹配不回归）。
+
 ## v0.4.9 - 2026-12-23（数据目录平台惯例化）
 
 ### Fixed（macOS/Linux 数据目录回退为 Windows 风格路径）

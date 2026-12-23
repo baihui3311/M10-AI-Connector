@@ -1,5 +1,5 @@
-/* Web 面板同源路由：同源校验 + capability token + op 白名单（37 工具 + 2 个内部 op），经 executeHostToolCall 形态自适应转发 ctx.tools.execute */
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+/* Web 面板同源路由：同源校验 + capability token + 加固版双凭证（0.5.0 精确名 dsh-auth cookie）+ op 白名单（37 工具 + 2 个内部 op），经 executeHostToolCall 形态自适应转发 ctx.tools.execute */
+import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { GLUE_CALL_PREFIX, extractToolJson, executeHostToolCall } from './result.js';
 
 export const ROUTE_PATH = '/ai-connector';
@@ -113,6 +113,49 @@ export function checkSameOrigin(req, origin) {
   } catch { return false; }
 }
 
+/* ══ 0.5.0 加固版双凭证（安全评审 Option A）══
+ * Mac 桌面版实测：桌面 webview 缓存旧 index → capability token 缺失 → 桌面壳 forwardWebRequest
+ * （apps/desktop/src/web-document.ts）删除 origin/sec-fetch-site 后带宿主 cookie 转发 → glue 无 token
+ * 无 Origin → 403。修复：无 token 时认可**宿主精确名 dsh-auth cookie** 作为第二凭证。
+ * 精确名规则（宿主 packages/client/connection/src/browser-auth.ts cookieName 同款）：
+ *   'dsh-auth-' + base64url(sha256(authority))；authority（requestAudience 语义）= HTTP host:port / HTTPS origin。
+ * 与 0.3.7 被否决形态的区别：① 精确名全等匹配（非 dsh-auth-* 前缀宽松匹配——种植者需算出 sha256(authority)，
+ * 且单靠 cookie 仍不够）；② cookie 路径仍检查 Origin 信任集合：dsh-app:// 桌面形态白名单 / glue 同源 /
+ * 无 Origin（桌面转发删除 Origin 的信任路径；浏览器跨源必带 Origin，因此「任意跨源页面种精确名 cookie」
+ * 仍被 403 拒绝——0.3.7 的 CSRF 向量保持关闭）。残余风险：cookie 值不验签，无 Origin 的本机进程
+ * （curl 类）持精确名 cookie 可调用面板 API——与宿主 webServer 既有暴露面一致，记入 README 安全要点。 */
+
+/** 派生宿主精确 cookie 名（browser-auth.ts cookieName 同款）：'dsh-auth-' + base64url(sha256(authority))。 */
+export function deriveHostCookieName(origin) {
+  try {
+    const u = new URL(origin);
+    const authority = u.protocol === 'https:' ? u.origin : u.host;
+    return 'dsh-auth-' + createHash('sha256').update(authority).digest('base64url');
+  } catch { return ''; }
+}
+
+/** 读取指定名 cookie 值（browser-auth.ts cookieValue 同款：精确名全等，无通用 Cookie 解码）；不存在/空值返回 null。 */
+export function exactCookieValue(req, name) {
+  const header = req.headers.cookie;
+  if (!name || typeof header !== 'string') return null;
+  for (const segment of header.split(';')) {
+    const at = segment.indexOf('=');
+    if (at === -1 || segment.slice(0, at).trim() !== name) continue;
+    const v = segment.slice(at + 1).trim();
+    return v.length > 0 ? v : null;
+  }
+  return null;
+}
+
+/** cookie 凭证路径的 Origin 信任集合：dsh-app:// 桌面形态白名单 / glue 同源 / 无 Origin（桌面转发删除 Origin 的信任路径；浏览器跨源必带 Origin）。 */
+export function cookieOriginTrusted(req, webOrigin) {
+  const o = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (o) return o.startsWith('dsh-app://') || checkSameOrigin(req, webOrigin);
+  const site = req.headers['sec-fetch-site'];
+  if (typeof site === 'string' && site !== 'same-origin') return false; // 声称跨源却不带 Origin：不信任
+  return true;
+}
+
 export function checkToken(req, token) {
   const got = req.headers[TOKEN_HEADER];
   if (typeof got !== 'string' || !token) return false;
@@ -155,16 +198,24 @@ export function setupWebPanel(ctx, callTool) {
     const url = new URL(req.url ?? '/', 'http://local');
     if (!url.pathname.startsWith(ROUTE_PATH + '/api/')) return next?.();
     res.setHeader('content-type', 'application/json; charset=utf-8');
-    // R8-sec（0.4.0 安全版）：capability token 为唯一凭证（撤销 0.3.7 的 dsh-auth-* cookie 分支——
-    // cookie 按主机共享不看端口且被浏览器自动携带，「存在 cookie 即身份」会产生 CSRF/本地越权向量：
-    // 本机其他端口的页面可给 localhost 种下 dsh-auth-x=1 后直接 POST 面板 API）。
-    // 判定：有效 token → 放行（Origin 不限，含桌面 dsh-app:// 形态与无 Origin）；无/错 token 同源 → 401；无/错 token 跨源 → 403。
+    // R8-sec（0.4.0）→ 0.5.0 加固版双凭证（安全评审 Option A）：
+    // ① 有效 capability token → 放行（Origin 不限：桌面 dsh-app://、浏览器同源、缓存场景全覆盖）；
+    // ② 无 token：携带宿主**精确名** dsh-auth cookie（sha256(webServer authority) 派生，browser-auth.ts 同款）
+    //    且 Origin ∈ 信任集合（dsh-app:// 白名单 / glue 同源 / 无 Origin 桌面转发路径）→ 放行；
+    // ③ 同源无有效凭证 → 401；
+    // ④ 其余（跨源无凭证、cookie 名不符、任意跨源 Origin 持精确名 cookie）→ 403。
+    // 与 0.3.7 被否决形态的区别：精确名全等（非 dsh-auth-* 宽松前缀）+ cookie 路径仍查 Origin 信任集合
+    // ——本机其他端口页面种的任意名/伪造名 cookie 因 Origin 非白名单被拒，CSRF 向量保持关闭。
     // token 经宿主 index 注入下发（attachInject：webServer 上下文订阅 + {global:true} 跨 scope 兜底，见下）。
     if (!checkToken(req, token)) {
-      if (!checkSameOrigin(req, ctx.get?.('webServer')?.getOrigin?.() ?? '')) {
-        res.statusCode = 403; res.end(JSON.stringify({ ok: false, error: { code: 'cross_origin', message: '跨源请求被拒绝' } })); return;
+      const webOrigin = ctx.get?.('webServer')?.getOrigin?.() ?? '';
+      const cookieOk = exactCookieValue(req, deriveHostCookieName(webOrigin)) !== null && cookieOriginTrusted(req, webOrigin);
+      if (!cookieOk) {
+        if (!checkSameOrigin(req, webOrigin)) {
+          res.statusCode = 403; res.end(JSON.stringify({ ok: false, error: { code: 'cross_origin', message: '跨源请求被拒绝' } })); return;
+        }
+        res.statusCode = 401; res.end(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: '凭证缺失或不符（请刷新页面）' } })); return;
       }
-      res.statusCode = 401; res.end(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: 'capability token 缺失或不符（请刷新页面）' } })); return;
     }
     const op = url.pathname.slice((ROUTE_PATH + '/api/').length);
     const allowed = API_OPS[op];
