@@ -427,6 +427,7 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
   assert(guardPos >= 0 && regPos >= 0 && guardPos < regPos,
     "R10-D：inject 回调 disposed 守卫先于监听注册（dispose 后不注册不泄漏）");
   // ══ R11（0.4.3）：marker 宿主兼容降级（createPanelCallTool 单测，严格校验桩下必验）══
+  // 0.4.8 起首参为 tools：桩形状 { execute }（无 selectRoot → 探测 single，走透传路径，与旧行为等价）
   const webMod = await import(pathToFileURL(path.join(pluginRoot, "dist", "glue", "web.js")));
   let r11Calls = [];
   let r11Mode = "strict"; // strict：带 __m10_audit 的调用返回 invalid_params（模拟严格校验宿主）
@@ -435,7 +436,7 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
     if (r11Mode === "strict" && input.arguments && input.arguments.__m10_audit) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: "invalid_params", message: "Unknown argument: __m10_audit" } }) }] };
     return { content: [{ type: "text", text: JSON.stringify({ ok: true }) }] };
   };
-  const webModPanel = webMod.createPanelCallTool(fakeExecute, function (id) { return id; }, null);
+  const webModPanel = webMod.createPanelCallTool({ execute: fakeExecute }, function (id) { return id; }, null);
   const r11First = await webModPanel("dashboard_stats", {});
   assert(r11First && r11First.ok === true, "R11-A：严格校验宿主下 marker 降级重试后调用成功");
   assert(r11Calls.length === 2 && r11Calls[0].includes("__m10_audit") && !r11Calls[1].includes("__m10_audit"),
@@ -522,6 +523,59 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
   const headSrc = fs.readFileSync(path.join(pluginRoot, 'client-src', '00-head.js'), 'utf8');
   assert(headSrc.includes("m10-401-reloaded-at") && headSrc.includes(">= 60000"), "R9-b：401 重载标记带时间戳窗口（60s）");
   assert(headSrc.includes("已自动刷新过，请手动强刷页面"), "R9-b：窗口内二次 401 文案与行为一致（提示手动强刷）");
+  // ══ R13（0.4.8）：宿主 tools.execute 形态自适应（打包版 batch / monorepo single 双兼容，另一台电脑真机故障固化）══
+  // R13-A：batch 形态桩（tools 带 selectRoot）——面板全链路调用成功、入参转 batch、出参还原
+  let r13BatchInput = null;
+  const batchTools = {
+    selectRoot: () => ({}), // 打包版 ToolsService 独有方法
+    execute: async (input) => {
+      r13BatchInput = input;
+      if (!input.calls || !Array.isArray(input.calls)) throw new Error("Tool batch execution failed（桩：batch 宿主解构 input.calls=undefined 复现）");
+      const c = input.calls[0];
+      return { results: [{ callId: c.id, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, stats: { apiEnabled: 3, mcpEnabled: 2 } }) }], isError: false } }] };
+    },
+  };
+  const batchPanel = webMod.createPanelCallTool(batchTools, (id) => id, null);
+  const r13Out = await batchPanel("dashboard_stats", { org_id: "org_default" });
+  assert(r13Out && r13Out.ok === true && r13Out.stats && r13Out.stats.apiEnabled === 3,
+    "R13-A：batch 形态宿主面板调用成功且出参还原（extractToolJson 链路不回退）", JSON.stringify(r13Out).slice(0, 120));
+  assert(r13BatchInput && Array.isArray(r13BatchInput.calls) && r13BatchInput.calls.length === 1 && typeof r13BatchInput.calls[0].arguments === "string",
+    "R13-A：batch 桩收到 {calls:[…]} 且 arguments 为 JSON 字符串", JSON.stringify(r13BatchInput).slice(0, 160));
+  assert(r13BatchInput && JSON.parse(r13BatchInput.calls[0].arguments).org_id === "org_default",
+    "R13-A：batch 入参 JSON 序列化保真（org_id 透传）");
+  // R13-B：single 形态桩（无 selectRoot）——原路径透传不回退
+  let r13SingleInput = null;
+  const singleTools = { execute: async (input) => { r13SingleInput = input; return { content: [{ type: "text", text: JSON.stringify({ ok: true }) }] }; } };
+  const singlePanel = webMod.createPanelCallTool(singleTools, (id) => id, null);
+  const r13SingleOut = await singlePanel("api_list", { org_id: "org_default" });
+  assert(r13SingleOut && r13SingleOut.ok === true && r13SingleInput && r13SingleInput.callId && typeof r13SingleInput.arguments === "object" && r13SingleInput.arguments.org_id === "org_default",
+    "R13-B：single 形态宿主原样透传（arguments 保持对象、callId 保留）", JSON.stringify(r13SingleInput).slice(0, 160));
+  // R13-C：探测健壮性——判定边界与读取失败保守回退（detectExecuteShape 在 result.js，直接单测）
+  const resultMod = await import(pathToFileURL(path.join(pluginRoot, "dist", "glue", "result.js")));
+  assert(resultMod.detectExecuteShape({ selectRoot: () => ({}) }) === "batch", "R13-C：selectRoot 函数 → batch");
+  assert(resultMod.detectExecuteShape({ selectRoot: {} }) === "batch", "R13-C：selectRoot 对象 → batch");
+  assert(resultMod.detectExecuteShape({}) === "single" && resultMod.detectExecuteShape(null) === "single" && resultMod.detectExecuteShape(undefined) === "single",
+    "R13-C：无 selectRoot / tools 为空 → single");
+  const evilTools = { get selectRoot() { throw new Error("probe boom"); }, execute: async (input) => ({ content: [{ type: "text", text: JSON.stringify({ ok: true }) }] }) };
+  const evilPanel = webMod.createPanelCallTool(evilTools, (id) => id, null);
+  const r13EvilOut = await evilPanel("dashboard_stats", {});
+  assert(r13EvilOut && r13EvilOut.ok === true, "R13-C：selectRoot getter 抛异常 → 保守回退 single（调用仍成功）");
+  // R13-D：batch 无结果兜底——还原 isError 形状而非炸 undefined
+  const emptyBatchTools = { selectRoot: 1, execute: async () => ({ results: [] }) };
+  const emptyBatchPanel = webMod.createPanelCallTool(emptyBatchTools, (id) => id, null);
+  const r13Empty = await emptyBatchPanel("dashboard_stats", {});
+  assert(r13Empty && r13Empty.ok === false, "R13-D：batch 无结果时还原 isError 形状（不炸 undefined）", JSON.stringify(r13Empty).slice(0, 120));
+  // R13-E：源级固化——命令面/面板面/产物三处接线
+  const glueIndexSrc = fs.readFileSync(path.join(pluginRoot, "glue-src", "index.js"), "utf8");
+  assert(glueIndexSrc.includes("executeHostToolCall(ctx.tools,"), "R13-E：命令面 callTool 走 executeHostToolCall（ctx.tools 形态探测）");
+  assert(glueIndexSrc.includes("createPanelCallTool(ctx.tools,"), "R13-E：setupWebPanel 传 ctx.tools（原 execute 包装函数已移除）");
+  const glueWebSrcR13 = fs.readFileSync(path.join(pluginRoot, "glue-src", "web.js"), "utf8");
+  assert(glueWebSrcR13.includes("createPanelCallTool(tools,") && glueWebSrcR13.includes("executeHostToolCall(tools,"),
+    "R13-E：面板面首参 tools、send() 经 executeHostToolCall");
+  assert(!glueWebSrcR13.includes("const send = (a) => execute({"), "R13-E：面板面不再直接调用旧 execute 包装");
+  const distResultSrc = fs.readFileSync(path.join(pluginRoot, "dist", "glue", "result.js"), "utf8");
+  assert(distResultSrc.includes("export function detectExecuteShape") && distResultSrc.includes("export async function executeHostToolCall"),
+    "R13-E：形态自适应执行器在 dist 产物（result.js）");
 await flush();
 OP_STUBS.dashboard_stats = DASH; // 还原
 // R5-e：组织下拉非空（数据正常时列出 orgs——与 P1 根因同源验证）

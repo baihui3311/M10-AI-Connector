@@ -1,6 +1,6 @@
-/* Web 面板同源路由：同源校验 + capability token + op 白名单（37 工具 + 2 个内部 op），转发 ctx.tools.execute */
+/* Web 面板同源路由：同源校验 + capability token + op 白名单（37 工具 + 2 个内部 op），经 executeHostToolCall 形态自适应转发 ctx.tools.execute */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { GLUE_CALL_PREFIX, extractToolJson } from './result.js';
+import { GLUE_CALL_PREFIX, extractToolJson, executeHostToolCall } from './result.js';
 
 export const ROUTE_PATH = '/ai-connector';
 export const TOKEN_HEADER = 'x-ai-connector-token';
@@ -61,7 +61,9 @@ const TOOL_PREFIX = 'mcp__ai_connector__';
 // 会拒绝带 marker 的调用（面板全部数据接口失败）。首次带 marker 调用若报参数类错误 → 自动去掉 marker
 // 重试一次，并在连接生命周期内记忆「marker 不受支持」（后续调用不再带），两种宿主版本都能工作。
 const PARAM_ERROR_PATTERN = /invalid_params|invalid param|unknown (param|argument|field|key)|unexpected (param|argument|field|key)|additionalProp|extra.?param|too many param|__m10_audit/i;
-export function createPanelCallTool(execute, brandCallId = (id) => id, getActor = null) {
+// 0.4.8：首参由 execute 包装函数改为 tools（createPanelCallTool(tools, …)）——send() 经 executeHostToolCall
+// 形态自适应执行（打包版宿主 batch 形态解构 input.calls，单调用形态会抛 ToolBatchExecutionError）。
+export function createPanelCallTool(tools, brandCallId = (id) => id, getActor = null) {
   let markerSupported = true; // 探测结果记忆（连接生命周期；未知时乐观假定支持）
   return async (tool, args, signal) => {
     // §15.2 审计来源：面板路径注入 marker（source=panel，actor=账号 name；外部 stdio server 拿不到会话身份，不臆造）。
@@ -73,7 +75,7 @@ export function createPanelCallTool(execute, brandCallId = (id) => id, getActor 
         callArgs = { ...(args ?? {}), __m10_audit: { source: 'panel', actor: actor || 'panel' } };
       } catch { callArgs = args; }
     }
-    const send = (a) => execute({
+    const send = (a) => executeHostToolCall(tools, {
       callId: brandCallId(`${GLUE_CALL_PREFIX}${tool}-${Date.now()}`),
       name: `${TOOL_PREFIX}${tool}`,
       arguments: a,

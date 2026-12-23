@@ -2,6 +2,22 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.4.8 - 2026-12-23（宿主 tools.execute 形态自适应）
+
+### Fixed（P1：打包版宿主面板全部接口报「Tool batch execution failed」）
+- **根因**：glue（命令面 callTool / 面板面 createPanelCallTool）用旧版单调用形态 `{callId,name,arguments:对象}` 调 `ctx.tools.execute`；打包版宿主（dsh-tools 0.3.0-rc.x）为 batch 形态 `{calls:[{id,name,arguments:JSON字符串}],signal,agent?}→{results:[{callId,result}]}`——单调用在打包宿主被 `executeToolBatch` 解构 `input.calls=undefined` 抛 `ToolBatchExecutionError`。仅面板前端受影响（命令族/模型侧 MCP 调用走宿主管线不同路径）。出处：《M10 AI Connector面板故障修复报告_20261223.md》（另一台电脑桌面版宿主真机复现）。
+- **修复**（范式对齐 dsh-sqlite-backup v0.3.3 `glue/host-tool.ts`，与该机已验证临时补丁设计一致）：
+  - `result.js` 新增 `detectExecuteShape(tools)`（打包版 ToolsService 独有 `selectRoot` 存在即 batch；读取失败保守回退 single）与 `executeHostToolCall(tools, call)`（single 原样透传；batch 转换入参并从 `results[0].result` 还原旧形状 `{isError,value,content}`，对上层透明，无结果时兜底 isError 形状）；
+  - `index.js` 命令面 `callTool()` 改走 `executeHostToolCall(ctx.tools,…)`，`setupWebPanel` 传 `ctx.tools`；
+  - `web.js` `createPanelCallTool` 首参由 execute 包装函数改为 `tools`，`send()` 内部走执行器。
+- **兼容性**：开发 monorepo 宿主 0.2.x（single）与打包版宿主 0.3.0-rc.x（batch）双形态均可工作。
+
+### Tests（R13 形态自适应防回归，mount-test 新增 14 断言，总 79→93）
+- batch 形态桩（tools 带 `selectRoot`、execute 校验 `{calls:[…]}` 且 arguments 为 JSON 字符串、返回 `results` 包装）→ 面板全链路调用成功、出参还原正确、入参序列化保真；
+- single 形态桩 → 原样透传不回退（arguments 保持对象、callId 保留）；
+- 探测健壮性：`selectRoot` 函数/对象 → batch，缺失/null/undefined → single，getter 抛异常 → 保守回退 single 且调用成功；batch 无结果 → isError 兜底形状；
+- 源级固化：命令面/面板面/dist 产物三处接线断言；R11 marker 降级桩同步适配新签名（`{execute}` 桩）。
+
 ## v0.4.7 - 2026-12-23（测试卫生清理轮 2）
 
 ### Tests（P3 评审反馈三条）

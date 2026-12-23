@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import * as McpClient from '@deepseek-ai/dsh-mcp-client';
 import { formatCard, formatOverview, formatTasks } from './cards.js';
-import { GLUE_CALL_PREFIX, isOwnCall, extractToolJson, additiveContent } from './result.js';
+import { GLUE_CALL_PREFIX, isOwnCall, extractToolJson, additiveContent, executeHostToolCall } from './result.js';
 import { setupWebPanel, createPanelCallTool } from './web.js';
 
 export const name = 'dsh-ai-connector';
@@ -13,7 +13,8 @@ const PREFIX = 'mcp__ai_connector__';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 async function callTool(ctx, tool, args, inv, source = 'command') {
-  const result = await ctx.tools.execute({
+  // 0.4.8：经 executeHostToolCall 形态自适应执行（打包版宿主 batch 形态 / monorepo 单调用形态双兼容）
+  const result = await executeHostToolCall(ctx.tools, {
     callId: ToolCallId(`${GLUE_CALL_PREFIX}${tool}-${Date.now()}`),
     name: `${PREFIX}${tool}`,
     // §15.2 审计来源：命令路径 marker（source=command，actor=model）
@@ -224,7 +225,7 @@ export function apply(ctx) {
       return (p && (p.name || p.displayName || p.account)) || 'panel';
     } catch { return 'panel'; }
   };
-  setupWebPanel(ctx, createPanelCallTool((input) => ctx.tools.execute(input), ToolCallId, getPanelActor));
+  setupWebPanel(ctx, createPanelCallTool(ctx.tools, ToolCallId, getPanelActor));
 }
 
 async function dispatch(ctx, inv) {
