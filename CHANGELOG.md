@@ -2,6 +2,15 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.4.9 - 2026-12-23（数据目录平台惯例化）
+
+### Fixed（macOS/Linux 数据目录回退为 Windows 风格路径）
+- **平台分支解析**：`src/store.ts` 新增 `resolveDataHome(platform?, env?)`——win32 → `%LOCALAPPDATA%\dsh-ai-connector`（与 0.4.8 及之前逐字符一致，**已有 Windows 用户数据目录完全不受影响**）；darwin → `~/Library/Application Support/dsh-ai-connector`；linux → `$XDG_DATA_HOME/dsh-ai-connector`（回退 `~/.local/share/dsh-ai-connector`）。旧版在 macOS/Linux 会创建 `$HOME/AppData/Local/dsh-ai-connector`（Windows 风格，能工作但非平台惯例）。`AI_CONNECTOR_HOME` 显式指定仍跨平台优先（整体迁移入口，现状保留）。
+- **错误提示去硬编码**：`src/server.ts` 数据目录初始化失败的提示改为按实际解析出的目录输出（不再硬编码 `%LOCALAPPDATA%` 文案；解析异常时兜底占位不抛）。
+
+### Tests
+- smoke 新增 9 断言：win32（LOCALAPPDATA 正常/缺失回退）、darwin（标准路径/无 HOME 兜底）、linux（默认/XDG_DATA_HOME 优先）、AI_CONNECTOR_HOME 跨平台优先、本机 win32 实跑解析 = 现有生产数据目录——darwin/linux 分支本机无法实跑，以平台值注入单测验证输出形状。
+
 ## v0.4.8 - 2026-12-23（宿主 tools.execute 形态自适应）
 
 ### Fixed（P1：打包版宿主面板全部接口报「Tool batch execution failed」）

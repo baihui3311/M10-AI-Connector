@@ -6,9 +6,25 @@ import { resolveIanaTz } from './tz.ts';
 
 export interface Paths { home: string; metaDb: string; dataDb: string; exportsDir: string }
 
+/** 数据目录解析（0.4.9 平台惯例化）：AI_CONNECTOR_HOME 显式指定时优先（现状保留，跨平台迁移入口）；
+ *  win32 → %LOCALAPPDATA%\dsh-ai-connector（与 0.4.8 及之前逐字符一致，已有 Windows 用户数据不受影响）；
+ *  darwin → ~/Library/Application Support/dsh-ai-connector；linux → $XDG_DATA_HOME（回退 ~/.local/share）。
+ *  旧版在 macOS/Linux 回退出 $HOME/AppData/Local（Windows 风格，能工作但非平台惯例）。platform/env 参数仅供单测注入。 */
+export function resolveDataHome(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
+  if (env.AI_CONNECTOR_HOME) return env.AI_CONNECTOR_HOME;
+  const homeDir = env.HOME || env.USERPROFILE || '.';
+  if (platform === 'win32') {
+    return path.join(env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local'), 'dsh-ai-connector');
+  }
+  if (platform === 'darwin') {
+    return path.join(homeDir, 'Library', 'Application Support', 'dsh-ai-connector');
+  }
+  // linux 及其他 POSIX：XDG Base Directory 惯例
+  return path.join(env.XDG_DATA_HOME || path.join(homeDir, '.local', 'share'), 'dsh-ai-connector');
+}
+
 export function resolvePaths(): Paths {
-  const home = process.env.AI_CONNECTOR_HOME
-    || path.join(process.env.LOCALAPPDATA || path.join(process.env.HOME || process.env.USERPROFILE || '.', 'AppData', 'Local'), 'dsh-ai-connector');
+  const home = resolveDataHome();
   fs.mkdirSync(home, { recursive: true });
   const exportsDir = path.join(home, 'exports');
   fs.mkdirSync(exportsDir, { recursive: true });

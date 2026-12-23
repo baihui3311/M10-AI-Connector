@@ -23080,8 +23080,20 @@ function buildHostScheduleRequest(taskName, taskId, spec, timeZone) {
 }
 
 // dist/store.js
+function resolveDataHome(platform = process.platform, env = process.env) {
+  if (env.AI_CONNECTOR_HOME)
+    return env.AI_CONNECTOR_HOME;
+  const homeDir = env.HOME || env.USERPROFILE || ".";
+  if (platform === "win32") {
+    return path.join(env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local"), "dsh-ai-connector");
+  }
+  if (platform === "darwin") {
+    return path.join(homeDir, "Library", "Application Support", "dsh-ai-connector");
+  }
+  return path.join(env.XDG_DATA_HOME || path.join(homeDir, ".local", "share"), "dsh-ai-connector");
+}
 function resolvePaths() {
-  const home = process.env.AI_CONNECTOR_HOME || path.join(process.env.LOCALAPPDATA || path.join(process.env.HOME || process.env.USERPROFILE || ".", "AppData", "Local"), "dsh-ai-connector");
+  const home = resolveDataHome();
   fs.mkdirSync(home, { recursive: true });
   const exportsDir = path.join(home, "exports");
   fs.mkdirSync(exportsDir, { recursive: true });
@@ -25329,7 +25341,13 @@ try {
   store = new Store();
 } catch (e) {
   console.error("[dsh-ai-connector] \u6570\u636E\u76EE\u5F55\u521D\u59CB\u5316\u5931\u8D25\uFF1A" + String(e.message ?? e));
-  console.error("[dsh-ai-connector] \u8BF7\u68C0\u67E5 " + (process.env.AI_CONNECTOR_HOME || "%LOCALAPPDATA%\\dsh-ai-connector") + " \u7684\u5199\u6743\u9650\uFF08\u6740\u6BD2/EDR \u53EF\u80FD\u62E6\u622A\u76EE\u5F55\u521B\u5EFA\uFF09\uFF0C\u6216\u4EE5\u7BA1\u7406\u5458\u8FD0\u884C\u4E00\u6B21\u5BBF\u4E3B\u3002");
+  let homeForMsg = "";
+  try {
+    homeForMsg = resolveDataHome();
+  } catch {
+    homeForMsg = process.env.AI_CONNECTOR_HOME || "<\u6570\u636E\u76EE\u5F55>";
+  }
+  console.error("[dsh-ai-connector] \u8BF7\u68C0\u67E5 " + homeForMsg + " \u7684\u5199\u6743\u9650\uFF08\u6740\u6BD2/EDR \u53EF\u80FD\u62E6\u622A\u76EE\u5F55\u521B\u5EFA\uFF09\uFF0C\u6216\u4EE5\u7BA1\u7406\u5458\u8FD0\u884C\u4E00\u6B21\u5BBF\u4E3B\u3002");
   process.exit(1);
 }
 var { tools, dispatch } = buildTools(store);

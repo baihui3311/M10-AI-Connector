@@ -729,5 +729,29 @@ try {
   try { await client.close(); } catch { /* ignore */ }
   fs.rmSync(tmpHome, { recursive: true, force: true });
 }
+
+/* ══ 0.4.9：数据目录平台惯例解析单测（resolveDataHome 纯函数，platform/env 注入；本机 win32 实跑 + darwin/linux 平台值单测）══ */
+try {
+  const { resolveDataHome } = await import(pathToFileURL(path.join(root, 'src', 'store.ts')).href);
+  const envOf = (o) => ({ AI_CONNECTOR_HOME: '', LOCALAPPDATA: '', XDG_DATA_HOME: '', HOME: '/Users/demo', USERPROFILE: '', ...o });
+  // win32 分支：与 0.4.8 及之前逐字符一致（向后兼容，已有 Windows 用户数据目录不变）
+  assert(resolveDataHome('win32', envOf({ LOCALAPPDATA: 'C:\\Users\\demo\\AppData\\Local' })) === path.join('C:\\Users\\demo\\AppData\\Local', 'dsh-ai-connector'), '数据目录：win32 → %LOCALAPPDATA%\\dsh-ai-connector（现状保留）');
+  assert(resolveDataHome('win32', envOf({ LOCALAPPDATA: '' })) === path.join('/Users/demo', 'AppData', 'Local', 'dsh-ai-connector'), '数据目录：win32 无 LOCALAPPDATA → HOME\\AppData\\Local 回退');
+  // darwin 分支（本机无法实跑，平台值单测）
+  assert(resolveDataHome('darwin', envOf({})) === path.join('/Users/demo', 'Library', 'Application Support', 'dsh-ai-connector'), '数据目录：darwin → ~/Library/Application Support/dsh-ai-connector');
+  assert(resolveDataHome('darwin', envOf({ HOME: '' })) === path.join('.', 'Library', 'Application Support', 'dsh-ai-connector'), '数据目录：darwin 无 HOME → 当前目录兜底不抛');
+  // linux 分支（XDG Base Directory 惯例）
+  assert(resolveDataHome('linux', envOf({})) === path.join('/Users/demo', '.local', 'share', 'dsh-ai-connector'), '数据目录：linux → ~/.local/share/dsh-ai-connector');
+  assert(resolveDataHome('linux', envOf({ XDG_DATA_HOME: '/xdg/data' })) === path.join('/xdg/data', 'dsh-ai-connector'), '数据目录：linux → $XDG_DATA_HOME 优先');
+  // 显式指定优先（跨平台迁移入口，现状保留）
+  assert(resolveDataHome('darwin', envOf({ AI_CONNECTOR_HOME: '/custom/home' })) === '/custom/home', '数据目录：AI_CONNECTOR_HOME 显式指定跨平台优先');
+  assert(resolveDataHome('win32', envOf({ AI_CONNECTOR_HOME: 'D:\\custom' })) === 'D:\\custom', '数据目录：AI_CONNECTOR_HOME 在 win32 优先于 LOCALAPPDATA');
+  // 本机实跑（显式注入本机真实 env——smoke 全程 process.env.AI_CONNECTOR_HOME=tmpHome，显式优先会短路平台分支）：解析 = 现有生产数据目录
+  const realLocal = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || process.env.HOME || '.', 'AppData', 'Local');
+  assert(resolveDataHome('win32', { AI_CONNECTOR_HOME: '', LOCALAPPDATA: process.env.LOCALAPPDATA || '', HOME: process.env.HOME || '', USERPROFILE: process.env.USERPROFILE || '' }) === path.join(realLocal, 'dsh-ai-connector'), '数据目录：本机 win32 实跑解析 = 现有生产数据目录（C:\\Users\\…\\AppData\\Local\\dsh-ai-connector）');
+} catch (e) {
+  failed++;
+  console.error('✗ 数据目录单测异常：', e?.message ?? e);
+}
 console.log(`\nsmoke：${passed} 通过 / ${failed} 失败`);
 process.exit(failed ? 1 : 0);

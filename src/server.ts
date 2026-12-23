@@ -2,19 +2,21 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { Store } from './store.ts';
+import { Store, resolveDataHome } from './store.ts';
 import { VERSION } from './version.ts';
 import { buildTools } from './tools.ts';
 import { closeAllUpstreams } from './upstream.ts';
 import { PRESET_TEXT } from './preset.ts';
 
-// R11：数据目录初始化失败（权限/杀毒拦截 %LOCALAPPDATA% 创建）给出可读错误而非裸堆栈
+// R11：数据目录初始化失败（权限/杀毒拦截目录创建）给出可读错误而非裸堆栈；目录按实际解析输出（0.4.9 平台惯例化，不再硬编码 %LOCALAPPDATA% 文案）
 let store: import('./store.ts').Store;
 try {
   store = new Store();
 } catch (e) {
   console.error('[dsh-ai-connector] 数据目录初始化失败：' + String((e as Error).message ?? e));
-  console.error('[dsh-ai-connector] 请检查 ' + (process.env.AI_CONNECTOR_HOME || '%LOCALAPPDATA%\\dsh-ai-connector') + ' 的写权限（杀毒/EDR 可能拦截目录创建），或以管理员运行一次宿主。');
+  let homeForMsg = '';
+  try { homeForMsg = resolveDataHome(); } catch { homeForMsg = process.env.AI_CONNECTOR_HOME || '<数据目录>'; }
+  console.error('[dsh-ai-connector] 请检查 ' + homeForMsg + ' 的写权限（杀毒/EDR 可能拦截目录创建），或以管理员运行一次宿主。');
   process.exit(1);
 }
 const { tools, dispatch } = buildTools(store);

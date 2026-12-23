@@ -89,7 +89,7 @@ dsh --profile <p>      # 启动宿主，侧栏出现 AI Connector（order 56）
 
 ## 升级与数据安全
 
-- **数据目录**：`%LOCALAPPDATA%dsh-ai-connector`（meta.db 配置与审计 / data.db 业务数据 / exports 导出）；可用环境变量 `AI_CONNECTOR_HOME` 整体迁移；卸载插件**不删除**数据目录。
+- **数据目录**（0.4.9 起按平台惯例）：Windows `%LOCALAPPDATA%\dsh-ai-connector`、macOS `~/Library/Application Support/dsh-ai-connector`、Linux `$XDG_DATA_HOME/dsh-ai-connector`（回退 `~/.local/share/dsh-ai-connector`）（meta.db 配置与审计 / data.db 业务数据 / exports 导出）；可用环境变量 `AI_CONNECTOR_HOME` 整体迁移（跨平台优先）；卸载插件**不删除**数据目录。
 - **升级保证（硬性）**：迭代升级**只迁移字段、绝不替换或清空数据库**——schema 变更走 `src/store.ts` 的版本化迁移数组（PRAGMA user_version 显式版本管理），启动时按版本顺序逐级执行、每步幂等、步骤级落盘（中断可续迁）、失败即启动失败并给出清晰错误（不允许半迁移静默继续）。代码注释与 `src/store.ts` R9 约定：所有未来结构变更必须走迁移数组。
 - **防回归**：`scripts/upgrade-test.mjs`（随 `npm run smoke` 链执行）以 v0.3.3 形状旧库 + 样本数据模拟升级，断言数据全保留、新列默认值正确、新结构就位、user_version 落位、重复打开幂等。
 - **降级边界**：旧版本插件打开新库文件——新增列对旧代码透明（不丢数据，但新列/新表不可见）；若数据库 schema 版本高于当前插件，启动会明确报错阻止（防止旧代码写入新库），升级插件即可继续。
