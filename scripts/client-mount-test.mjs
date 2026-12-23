@@ -464,11 +464,23 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
   assert(fakeOld.err.includes("本插件需要 Node ≥ 22.5") && fakeOld.exitCode !== 0 && !fakeOld.err.includes("ERR_UNKNOWN_BUILTIN_MODULE"),
     "R12-spawn-b：模拟旧 Node → 友好中文提示 + 非零退出 + 无裸堆栈", "exit=" + fakeOld.exitCode + " err=" + fakeOld.err.slice(0, 80));
   // R12-spawn-a：正常路径（无 env）——initialize serverInfo.version 为当前版本 + tools/list
-  const childA = nodeSpawn(process.execPath, [path.join(pluginRoot, "dist", "server.mjs")], { env: { ...process.env, AI_CONNECTOR_HOME: path.join(pluginRoot, ".diag-home") }, stdio: ["pipe", "pipe", "pipe"] });
+  const homeDir = path.join(pluginRoot, ".diag-home");
+  const childA = nodeSpawn(process.execPath, [path.join(pluginRoot, "dist", "server.mjs")], { env: { ...process.env, AI_CONNECTOR_HOME: homeDir }, stdio: ["pipe", "pipe", "pipe"] });
+  let errA = "";
   let mcpBuf = "";
-  const mcpPending = new Map();
-  let mcpId = 0;
+  const mcpPending = new Map(); // id -> { res, timer }
   let initVersion = null, toolsCount = null;
+  childA.stderr.on("data", d => { errA += d.toString(); });
+  childA.stdin.on("error", () => { /* 子进程退出后 write 触发 EPIPE：pending 由 exit/error 统一短路，此处吞掉避免裸崩 */ });
+  let spawnDead = null;
+  const markDead = (why) => {
+    if (spawnDead) return;
+    spawnDead = why;
+    for (const p of mcpPending.values()) { clearTimeout(p.timer); p.res(null); }
+    mcpPending.clear();
+  };
+  childA.on("exit", (code) => markDead("server 进程提前退出 code=" + code + (errA ? " stderr=" + errA.slice(0, 160) : "")));
+  childA.on("error", (e) => markDead("server 进程 spawn 失败：" + e.message));
   childA.stdout.on("data", d => {
     mcpBuf += d.toString();
     let nl;
@@ -476,23 +488,32 @@ assert(appOk, 'R5-g：.app 节点挂载于 .aui-root 之下（滚动容器位置
       const line = mcpBuf.slice(0, nl).trim(); mcpBuf = mcpBuf.slice(nl + 1);
       if (!line) continue;
       try { const msg = JSON.parse(line);
-        if (msg.id !== undefined && mcpPending.has(msg.id)) { mcpPending.get(msg.id)(msg); mcpPending.delete(msg.id); }
+        if (msg.id !== undefined && mcpPending.has(msg.id)) { const p = mcpPending.get(msg.id); mcpPending.delete(msg.id); clearTimeout(p.timer); p.res(msg); }
       } catch { /* 非 JSON 行忽略 */ }
     }
   });
-  const mcpRequest = (id, method, params) => new Promise(res => { mcpPending.set(id, res); childA.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params: params || {} }) + "\n"); });
-  await new Promise(res => setTimeout(res, 1200)); // 等 server 就绪
+  const mcpRequest = (id, method, params, timeoutMs) => new Promise(res => {
+    const timer = setTimeout(() => { mcpPending.delete(id); res(null); }, timeoutMs || 15000);
+    mcpPending.set(id, { res, timer });
+    childA.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params: params || {} }) + "\n");
+  });
   try {
-    const initResp = await mcpRequest("i1", "initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "mt", version: "0.0.0" } });
-    initVersion = initResp && initResp.result && initResp.result.serverInfo && initResp.result.serverInfo.version;
-    await mcpRequest("i2", "notifications/initialized", {});
-    const tl = await mcpRequest("i3", "tools/list", {});
+    // 事件驱动就绪等待（0.4.7 替代固定 sleep 1200ms）：initialize 最多等 15s；进程提前退出立即短路报清晰错误
+    const initResp = await mcpRequest("i1", "initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "mt", version: "0.0.0" } }, 15000);
+    if (initResp && initResp.result && initResp.result.serverInfo) initVersion = initResp.result.serverInfo.version;
+    await mcpRequest("i2", "notifications/initialized", {}, 15000);
+    const tl = await mcpRequest("i3", "tools/list", {}, 15000);
     toolsCount = tl && tl.result && tl.result.tools ? tl.result.tools.length : null;
-  } catch (e) { console.log("  [R12-spawn-a mcp err]", e.message); }
-  assert(initVersion === "0.4.6", "R12-spawn-a：initialize serverInfo.version = 0.4.5（真实 stdio）", "got=" + initVersion);
-  assert(toolsCount === 39, "R12-spawn-a：tools/list = 39（真实 stdio）", "got=" + toolsCount);
-  childA.kill();
-  try { fs.rmSync(path.join(pluginRoot, ".diag-home"), { recursive: true, force: true }); } catch { /* ignore */ }
+    assert(initVersion === PKG_VERSION, "R12-spawn-a：initialize serverInfo.version = package.json 版本（真实 stdio）", "got=" + initVersion + " expect=" + PKG_VERSION + (spawnDead ? " [" + spawnDead + "]" : ""));
+    assert(toolsCount === 39, "R12-spawn-a：tools/list = 39（真实 stdio）", "got=" + toolsCount + (spawnDead ? " [" + spawnDead + "]" : ""));
+  } finally {
+    // 清理兜底：无论断言红绿/中途异常，进程与 .diag-home 数据目录都不残留
+    // Windows 注意：kill() 是异步生效的——必须先等子进程 exit 释放 SQLite 文件句柄，rmSync 才能删干净
+    const exited = new Promise(res => { if (childA.exitCode !== null || childA.signalCode) res(); else childA.once("exit", () => res()); });
+    try { childA.kill(); } catch { /* ignore */ }
+    await Promise.race([exited, new Promise(res => setTimeout(res, 3000))]);
+    try { fs.rmSync(homeDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
   // R9-a（0.4.1）：订阅单路径固化——webCtx 单注册（无插件 ctx 兜底并存 → 无重复 push / 无 disposer 覆盖）
   assert(glueWebSrc.includes("disposeInject = webCtx.on("), "R9-a：disposeInject 单赋值走 webCtx.on");
   assert(!glueWebSrc.includes("ctx.on('webserver/index-inject'"), "R9-a：插件 ctx 兜底直订阅已移除（无双路径并存）");

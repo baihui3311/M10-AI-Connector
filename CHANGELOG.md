@@ -2,6 +2,13 @@
 
 本文件遵循 Keep a Changelog 与语义化版本（SemVer）。
 
+## v0.4.7 - 2026-12-23（测试卫生清理轮 2）
+
+### Tests（P3 评审反馈三条）
+- **R12-spawn-a 版本断言去硬编码**：`initVersion === "0.4.6"` 改为 `initVersion === PKG_VERSION`（文件顶部已有从 package.json 读取的单一来源），断言文案同步为「package.json 版本」并输出 expect 值——0.3.5 版本漂移 P1 的同款模式长在测试里，修掉后发版不再必红。红/绿双向验证：临时改错值断言必红（got/expect 清晰），还原后全绿。
+- **spawn 就绪等待改事件驱动**：去掉固定 `sleep 1200ms`（慢机器 flaky）——initialize 请求自带 15s 超时上限（stdio 管道缓冲，就绪即响应）；监听子进程 `exit`/`error` 事件，进程提前退出立即短路并在断言 extra 中输出清晰原因（含 stderr 前 160 字符）；stdin EPIPE 已吞掉（子进程退出后写管道不再裸崩）。
+- **`.diag-home` 清理兜底加固**：spawn 测试数据目录改 try/finally 清理（断言红绿/中途异常都不残留）；顺带修复 Windows 句柄竞态——`kill()` 异步生效，改为先等子进程 `exit` 事件（上限 3s）释放 SQLite 文件句柄后再 `rmSync`，实测绿跑后目录零残留。
+
 ## v0.4.6 - 2026-12-23（测试卫生清理轮）
 
 ### Fixed（P3）
